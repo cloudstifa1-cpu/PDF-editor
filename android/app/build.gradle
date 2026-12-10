@@ -4,7 +4,7 @@ plugins { id 'com.android.application' }
 def webOut = layout.buildDirectory.dir('webassets')
 tasks.register('copyWeb', Copy) {
     from(rootProject.file('..')) {
-        include 'index.html', 'convert.html', 'manifest.webmanifest', 'css/**', 'js/**', 'vendor/**', 'icons/**'
+        include 'index.html', 'convert.html', 'manifest.webmanifest', 'css/**', 'js/**', 'vendor/**', 'icons/**', 'fonts/**'
     }
     // Android's packer strips ".gz" from file names, so store those files as ".gz.bin" (served back as ".gz")
     rename { String n -> n.endsWith('.gz') ? n + '.bin' : n }

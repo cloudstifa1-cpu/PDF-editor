@@ -60,6 +60,11 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 - In the Android app, Save puts the file straight into Downloads.
 - DocFlip on Netlify still works on its own; this is a copy, so changes to one don't change the other.
 
+## Look (Dec 2026)
+- EverLife theme: dark slate with a gold glow, gold accents, hub-style buttons (dark card, gold bar on the left).
+- Fonts: Cinzel (titles, buttons) and EB Garamond (reading text), both free (OFL) and stored in `fonts/` so they work offline.
+- Opening screen: PDF Editor, EverLife Software, the instructions, then the main buttons. No icons on buttons; no version line.
+
 ## Run locally
 Any static web server: `python3 -m http.server` then open http://localhost:8000.
 

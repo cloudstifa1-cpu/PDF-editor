@@ -11,7 +11,7 @@
 </head>
 <body>
 <header id="topbar">
-  <button id="btnOpen" class="btn primary">📂 Open</button>
+  <button id="btnOpen" class="btn primary">Open file<small>PDF · Word · Excel · PPT</small></button>
   <span id="docName">No file open</span>
   <button id="btnAI" class="btn icon" title="AI Assistant" data-act="ai">✨</button>
   <button id="btnUndo" class="btn icon" title="Undo" disabled>↶</button>
@@ -28,53 +28,52 @@
 <main id="viewer">
   <div id="welcome">
     <h1>PDF Editor</h1>
-    <p>Open a PDF to read, mark up, fill, and sign it. Word, Excel and PowerPoint files open too — they turn into a PDF. Everything stays on your phone.</p>
-    <p class="ver">Version 3.8 (with ✨ AI)</p>
-    <button class="btn primary big" data-act="open">📂 Open a file</button>
-    <button class="btn big" data-act="create">➕ Create a PDF</button>
-    <button class="btn big" data-act="templates">📄 Start from a template</button>
-    <button class="btn big" data-act="combine">🧩 Combine files</button>
-    <button class="btn big" data-act="convertfiles">🔁 Convert files (Word, pictures, ePub, Excel, zip…)</button>
+    <p class="company">EverLife Software</p>
+    <p class="intro">Open a PDF to read, mark up, fill, and sign it. Word, Excel and PowerPoint files open too — they turn into a PDF. Everything stays on your phone.</p>
+    <button class="btn primary big" data-act="open">Open a PDF, Word, Excel or PowerPoint file</button>
+    <button class="btn big" data-act="create">Create a PDF</button>
+    <button class="btn big" data-act="templates">Start from a template</button>
+    <button class="btn big" data-act="combine">Combine files</button>
+    <button class="btn big" data-act="convertfiles">Convert files</button>
   </div>
   <div id="pages"></div>
 </main>
 
 <nav id="tools" hidden>
-  <button class="tool active" data-tool="hand">✋<span>Move</span></button>
-  <button class="tool" data-tool="select">👆<span>Select</span></button>
-  <button class="tool" data-tool="highlight">🖍️<span>Highlight</span></button>
-  <button class="tool" data-tool="pen">✏️<span>Draw</span></button>
-  <button class="tool" data-tool="note">💬<span>Comment</span></button>
-  <button class="tool" data-tool="text">🔤<span>Text</span></button>
-  <button class="tool" data-tool="sign">✍️<span>Sign</span></button>
-  <button class="tool" data-tool="edittext">📝<span>Edit text</span></button>
-  <button class="tool" data-tool="image">🖼️<span>Image</span></button>
-  <button class="tool" data-tool="whiteout">⬜<span>Erase area</span></button>
+  <button class="tool active" data-tool="hand"><span>Move</span></button>
+  <button class="tool" data-tool="select"><span>Select</span></button>
+  <button class="tool" data-tool="highlight"><span>Highlight</span></button>
+  <button class="tool" data-tool="pen"><span>Draw</span></button>
+  <button class="tool" data-tool="note"><span>Comment</span></button>
+  <button class="tool" data-tool="text"><span>Text</span></button>
+  <button class="tool" data-tool="sign"><span>Sign</span></button>
+  <button class="tool" data-tool="edittext"><span>Edit text</span></button>
+  <button class="tool" data-tool="image"><span>Image</span></button>
+  <button class="tool" data-tool="whiteout"><span>Erase area</span></button>
 </nav>
 
 <!-- Menu sheet -->
 <div id="menu" class="sheet" hidden>
   <div class="sheet-body">
-    <button class="btn row" data-act="ai">✨ AI Assistant (ask, summarize, write)</button>
-    <button class="btn row" data-act="save">💾 Save PDF</button>
-    <button class="btn row" data-act="share">📤 Share PDF</button>
-    <button class="btn row" data-act="reader">📖 Mobile reading mode</button>
-    <button class="btn row" data-act="forms">📋 Fill form fields</button>
-    <button class="btn row" data-act="ocr">🔍 OCR this page (scan → text)</button>
-    <button class="btn row" data-act="organize">📑 Organize pages (move, turn, delete)</button>
-    <button class="btn row" data-act="combine">🧩 Combine files</button>
-    <button class="btn row" data-act="convert">🔄 Export to Word, Excel, PowerPoint, images</button>
-    <button class="btn row" data-act="layout">📐 Page layout (size, margins, crop, 2 per sheet)</button>
-    <button class="btn row" data-act="stamps">🧾 Page numbers, header, watermark</button>
-    <button class="btn row" data-act="pdfimages">🖼️ Edit pictures in this page</button>
-    <button class="btn row" data-act="templates">📄 New from a template</button>
-    <button class="btn row" data-act="compress">🗜️ Compress (make smaller)</button>
-    <button class="btn row" data-act="protect">🔒 Password protect</button>
-    <button class="btn row" data-act="create">➕ Create a new PDF</button>
-    <button class="btn row" data-act="convertfiles">🔁 Convert files</button>
-    <button class="btn row" data-act="closepdf">📕 Close this PDF</button>
-    <button class="btn row" data-act="close">✖ Close menu</button>
-    <p class="ver">Version 3.7</p>
+    <button class="btn row" data-act="ai">AI Assistant (ask, summarize, write)</button>
+    <button class="btn row" data-act="save">Save PDF</button>
+    <button class="btn row" data-act="share">Share PDF</button>
+    <button class="btn row" data-act="reader">Mobile reading mode</button>
+    <button class="btn row" data-act="forms">Fill form fields</button>
+    <button class="btn row" data-act="ocr">OCR this page (scan → text)</button>
+    <button class="btn row" data-act="organize">Organize pages (move, turn, delete)</button>
+    <button class="btn row" data-act="combine">Combine files</button>
+    <button class="btn row" data-act="convert">Export to Word, Excel, PowerPoint, images</button>
+    <button class="btn row" data-act="layout">Page layout (size, margins, crop, 2 per sheet)</button>
+    <button class="btn row" data-act="stamps">Page numbers, header, watermark</button>
+    <button class="btn row" data-act="pdfimages">Edit pictures in this page</button>
+    <button class="btn row" data-act="templates">New from a template</button>
+    <button class="btn row" data-act="compress">Compress (make smaller)</button>
+    <button class="btn row" data-act="protect">Password protect</button>
+    <button class="btn row" data-act="create">Create a new PDF</button>
+    <button class="btn row" data-act="convertfiles">Convert files</button>
+    <button class="btn row" data-act="closepdf">Close this PDF</button>
+    <button class="btn row" data-act="close">Close menu</button>
   </div>
 </div>
 

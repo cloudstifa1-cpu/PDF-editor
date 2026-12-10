@@ -50,6 +50,9 @@ jobs:
           pip install pillow
           python tests/test_convert.py
 
+      - name: Look-and-feel test
+        run: python tests/test_theme.py
+
       - name: Build APK
         working-directory: android
         run: gradle --no-daemon  assembleRelease

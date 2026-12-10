@@ -27,6 +27,7 @@ Run `python3 .github/basic_checks.py` before pushing.
 - Builds 1–3 (see README).
 - Build 4: Open Word/Excel/PowerPoint/CSV → PDF (`js/office.js`, test `tests/test_office.py`). Android Open with / Share accept them too.
 - Build 5: Convert files = DocFlip copied in as `convert.html` (libs in `vendor/docflip/`, test `tests/test_convert.py`). Saves through AndroidBridge in the APK.
+- Look: EverLife theme (dark + gold, Cinzel/EB Garamond in `fonts/`, hub-style buttons), test `tests/test_theme.py`. Keep text bright (tests check 7:1).
 
 ## Next
 - Pick from GAPS.md. Top item: keep mixed bold/italic inside a Word line, and Word headers/footers.

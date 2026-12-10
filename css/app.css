@@ -1,11 +1,12 @@
-/* High-contrast dark theme: bright text only, no gray text. */
+@import url(fonts.css);
 :root {
-  --bg: #000; --panel: #141414; --line: #fff; --text: #fff;
-  --accent: #ffd400; --accent-text: #000; --danger: #ff5c5c; --sel: #00e5ff;
+  --bg: #0b0e12; --panel: #161b22; --line: #3a4352; --text: #f6f1e6;
+  --accent: #f2b544; --accent-text: #120d05; --danger: #ff6b5c; --sel: #00e5ff;
+  --title: 'Cinzel', Georgia, serif; --body: 'EB Garamond', Georgia, serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-  font: 17px/1.4 system-ui, -apple-system, Roboto, sans-serif; }
+  font: 19px/1.4 var(--body); }
 body { display: flex; flex-direction: column; overflow: hidden; }
 
 .btn { background: var(--panel); color: var(--text); border: 2px solid var(--line);
@@ -47,7 +48,7 @@ body.drawing .page svg.overlay { touch-action: none; }
   background: var(--panel); color: var(--text); border: 2px solid transparent; border-radius: 10px;
   padding: 6px 4px; font-size: 22px; }
 .tool span { font-size: 13px; font-weight: 700; margin-top: 2px; }
-.tool.active { border-color: var(--accent); background: #2a2400; }
+.tool.active { border-color: var(--accent); background: #2b2210; }
 
 .sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.7); display: flex; align-items: flex-end; }
 .sheet[hidden] { display: none; }
@@ -143,3 +144,33 @@ body:has(#tabs:not([hidden])) #pageInfo { top: 112px; }
 .ver { text-align: center; font-weight: 700; color: var(--accent); }
 /* Touchscreens zoom by pinching, so hide the + / − buttons there (kept for mouse users) */
 @media (pointer: coarse) { #zoomIn, #zoomOut { display: none; } }
+
+/* ===== EverLife theme: dark slate + gold, Cinzel titles, hub-style buttons ===== */
+body { background: radial-gradient(ellipse 120% 60% at 50% 0%, #2a2112 0%, #12151b 45%, #0b0e12 100%) fixed; }
+#topbar, #tools, #pageInfo, #tabs { background: rgba(14, 17, 22, .94); border-color: var(--line); }
+h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: .02em; }
+.btn { background: var(--panel); color: var(--text); border: 3px solid var(--line); border-radius: 16px;
+  box-shadow: inset 7px 0 0 var(--accent); padding: 10px 14px 10px 20px; font-weight: 700; }
+.btn.icon { box-shadow: none; padding: 8px; border-width: 2px; border-radius: 12px; }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); box-shadow: none; }
+.btn.big { max-width: 360px; padding: 18px 18px 18px 26px; font-size: 19px; text-align: left; }
+.btn.big.primary { text-align: center; }
+.btn.row { padding: 15px 15px 15px 24px; }
+.btn:active { border-color: var(--accent); }
+.tool { border-radius: 14px; border-color: var(--line); min-width: 72px; padding: 12px 8px; justify-content: center; }
+.tool span { font-size: 13px; margin-top: 0; }
+#welcome { padding: 34px 18px 40px; }
+#welcome h1 { font-size: 34px; margin: 0; color: var(--accent); text-shadow: 0 0 24px rgba(242, 181, 68, .35); }
+#welcome .company { margin: 4px 0 18px; font-family: var(--title); font-weight: 600; font-size: 15px; letter-spacing: .18em; color: #fff3d6; text-transform: uppercase; }
+#welcome .intro { max-width: 420px; margin: 0 auto 22px; font-size: 20px; color: var(--text); }
+#btnOpen { line-height: 1.05; padding: 6px 12px; }
+#btnOpen small { display: block; font-family: var(--body); font-size: 12px; font-weight: 700; letter-spacing: 0; }
+#toast { background: #1d2129; color: #fff6e0; border: 2px solid var(--accent); box-shadow: 0 6px 24px rgba(0, 0, 0, .6); font-family: var(--body); font-size: 18px; }
+.sheet-body { background: #12161c; border-top: 3px solid var(--accent); }
+#tools[hidden], #pageInfo[hidden] { display: none; }
+#btnOpen { font-size: 14px; padding: 5px 10px; flex: 0 0 auto; }
+#btnOpen small { font-size: 10px; }
+#docName { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+#topbar { gap: 6px; }
+#topbar .btn.icon { min-width: 40px; padding: 6px; }
+#btnOpen { font-size: 13px; letter-spacing: 0; }

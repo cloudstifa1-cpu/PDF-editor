@@ -10,7 +10,7 @@
 <meta property="og:image" content="https://docflip.netlify.app/icon-512.png">
 <meta property="og:url" content="https://docflip.netlify.app/">
 <title>Convert files – PDF Editor</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="css/fonts.css">
 <style>
 /* Layout: single narrow column — choose files, pick a target, convert, save results */
 :root{
@@ -65,6 +65,18 @@ details summary{cursor:pointer;font-weight:700;color:var(--fg)}
 .install{margin-top:12px}
 details ul{margin:8px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 @media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+
+/* EverLife theme (same as the PDF Editor): dark slate + gold, Cinzel titles, hub-style buttons */
+:root,:root[data-theme="dark"],:root:not([data-theme="light"]){
+  --bg:#0b0e12; --card:#161b22; --fg:#f6f1e6; --muted:#f0e6cf; --line:#3a4352;
+  --accent:#f2b544; --accent-fg:#120d05; --soft:#2b2210; --err:#ff8a7a; --ok:#f2b544; color-scheme:dark;
+  --display:'Cinzel',Georgia,serif; --body:'EB Garamond',Georgia,serif}
+body{background:radial-gradient(ellipse 120% 60% at 50% 0%,#2a2112 0%,#12151b 45%,#0b0e12 100%) fixed;font-size:18px}
+h1{color:var(--accent);text-shadow:0 0 24px rgba(242,181,68,.35)}
+.panel{border:3px solid var(--line);border-radius:18px}
+.chip{border:3px solid var(--line);border-radius:16px;box-shadow:inset 6px 0 0 var(--accent);font-family:var(--display)}
+.btn{font-family:var(--display);border-radius:16px}
+#backToEditor{background:var(--card);color:var(--fg);border:3px solid var(--line);box-shadow:inset 6px 0 0 var(--accent)}
 </style>
 
 </head><body>
