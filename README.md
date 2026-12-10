@@ -60,11 +60,13 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 - In the Android app, Save puts the file straight into Downloads.
 - DocFlip on Netlify still works on its own; this is a copy, so changes to one don't change the other.
 
-## Lock & private files (Dec 2026)
-- Optional PIN lock (home screen and menu: **Lock & private files**). With it on, the app opens to a lock screen, and locks again after a minute away.
-- **Private files** are kept inside the app, scrambled with AES-256 using a key made from the PIN (PBKDF2, 310,000 rounds). File names are scrambled too. Nothing is sent anywhere.
-- 5 wrong PINs → a wait that grows each time. Forgotten PIN = private files can't be recovered ("Forgot your PIN?" erases them and removes the lock).
-- Files saved with Save PDF still go to Downloads and are NOT protected by the lock; use Password protect for those.
+## Lock & locked documents (Dec 2026)
+- Optional PIN lock (home screen and menu: **Lock & private files**). PIN is 6+ numbers or letters. With it on, the app opens to a lock screen and locks again after a minute away.
+- **Security questions:** pick 3 of 10 when turning the lock on. Forgot your PIN? Answer them to set a new one (capitals, spaces and dots don't matter).
+- **Locked copies go to Downloads** as `Locked document <date>.pdflock`. The PDF and its real name are scrambled inside (AES-256-GCM). Open one with **Open file**. On this phone it opens after unlocking; on another phone it asks for the PIN it was saved with.
+- 5 wrong tries → a wait that grows each time (PIN and answers).
+- How it works: a random document key scrambles the files. It's kept on the phone twice, wrapped with the PIN and with the answers (PBKDF2-SHA256, 310,000 rounds). Each locked file also carries the key wrapped with its PIN.
+- Tools explain themselves on a **long press**; a normal tap just picks the tool.
 
 ## Look (Dec 2026)
 - EverLife theme: dark slate with a gold glow, gold accents, hub-style buttons (dark card, gold bar on the left).

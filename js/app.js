@@ -4,7 +4,7 @@ import { $, toast, busy, openSheet, closeSheet, esc, swatchesHtml, wireSwatches,
          downloadBytes, loadImageFile, nativeShare, native } from './ui.js';
 import { buildPdf } from './export.js';
 import { isOffice, officeToPdf, pdfName } from './office.js';
-import { initLock, openVault } from './vault.js';
+import { initLock, openVault, isLockedFile, openLockedFile } from './vault.js';
 import { openForms } from './forms.js';
 import { openReader } from './reader.js';
 import { openOcr } from './ocr.js';
@@ -352,11 +352,20 @@ function setTool(tool) {
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
   document.body.classList.toggle('drawing', DRAG_TOOLS.has(tool));
   if (tool !== 'select' && S.selected) { const a = byId(S.selected); S.selected = null; if (a) redrawPage(a.page); }
-  if (HINTS[tool]) toast(HINTS[tool]);
 }
 
+// Long press a tool to see what it does (a normal tap just picks it).
+let pressTimer = 0, longPressed = false;
+$('#tools').addEventListener('pointerdown', e => {
+  const b = e.target.closest('.tool'); if (!b) return;
+  longPressed = false; clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => { longPressed = true; toast(HINTS[b.dataset.tool] || b.textContent.trim(), 3500); }, 500);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('#tools').addEventListener(ev, () => clearTimeout(pressTimer)));
+$('#tools').addEventListener('contextmenu', e => { if (e.target.closest('.tool')) e.preventDefault(); });
 $('#tools').addEventListener('click', async e => {
   const b = e.target.closest('.tool'); if (!b) return;
+  if (longPressed) { longPressed = false; return; }   // long press only explains the tool
   const tool = b.dataset.tool;
   if (tool === S.tool && ['highlight', 'pen', 'text'].includes(tool)) return styleSheet(tool);
   setTool(tool);
@@ -691,6 +700,7 @@ $('#menu').addEventListener('click', e => { if (e.target.id === 'menu') $('#menu
 
 $('#filePdf').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
+  e.target.value = '';   // so picking the same file again still works
   if (!(isDesktop() && S.pdf) && S.dirty && !confirm('You have unsaved changes. Open a new file anyway?')) return;
   setTool('hand');
   await openAnyFile(new Uint8Array(await f.arrayBuffer()), f.name);
@@ -698,6 +708,11 @@ $('#filePdf').addEventListener('change', async e => {
 
 // Word, Excel and PowerPoint files are turned into a PDF first, then opened like any PDF.
 async function openAnyFile(bytes, name) {
+  if (isLockedFile(bytes)) {
+    try { const f = await openLockedFile(bytes); if (f) await loadBytes(f.bytes, f.name, { newTab: true }); }
+    catch (e) { toast(e.message || String(e), 4500); }
+    return;
+  }
   if (!isOffice(name)) return loadBytes(bytes, name, { newTab: true });
   try {
     busy('Turning ' + name + ' into a PDF…');
@@ -735,4 +750,5 @@ openIncoming();
 initLock({
   getOutput, outName, hasPdf: () => !!S.pdf,
   openBytes: (bytes, name) => loadBytes(bytes, name, { newTab: true }),
+  pickFile: () => $('#filePdf').click(),
 });

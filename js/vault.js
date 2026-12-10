@@ -1,202 +1,252 @@
-// Lock screen + Private files. A PIN unlocks the app. Private files are kept inside the app,
-// scrambled (AES-256-GCM) with a key made from the PIN (PBKDF2-SHA256). No server, no account:
-// if the PIN is forgotten, nobody can open the private files again.
-import { $, toast, openSheet, closeSheet, esc, fmtSize } from './ui.js';
+// Lock screen, locked documents and security questions.
+// - A PIN locks the app. A random "document key" scrambles locked documents (AES-256-GCM).
+// - The document key is stored twice on this device: wrapped with the PIN, and wrapped with the
+//   answers to 3 security questions (both via PBKDF2-SHA256). Answers reset a forgotten PIN.
+// - Locked documents are saved to the device's Downloads as .pdflock files. Each file also carries
+//   the document key wrapped with the PIN it was saved with, so it opens on another device with that PIN.
+import { $, toast, openSheet, closeSheet, esc, native, downloadBytes } from './ui.js';
 
-const META = 'lock.v1', FAILS = 'lock.fails', ROUNDS = 310000, CHECK = 'everlife-unlocked';
-const AUTO_LOCK_MS = 60 * 1000;          // lock again after a minute away from the app
-let key = null, awayAt = 0, hooks = {};
+const META = 'lock.v2', FAILS = 'lock.fails', ROUNDS = 310000, MIN_PIN = 6;
+const MAGIC = 'EVLOCK2\n', AUTO_LOCK_MS = 60 * 1000;
+export const QUESTIONS = [
+  'What was the name of your first pet?',
+  'What city were you born in?',
+  'What was the name of your elementary school?',
+  "What is your mother's middle name?",
+  'What was the make of your first car?',
+  'What street did you live on as a child?',
+  'What was your childhood nickname?',
+  'What is the name of your favorite teacher?',
+  'What was the first concert you went to?',
+  "What is your oldest cousin's first name?",
+];
+let docKey = null, docRaw = null, awayAt = 0, hooks = {};
 const enc = new TextEncoder(), dec = new TextDecoder();
-const b64 = u8 => btoa(String.fromCharCode(...new Uint8Array(u8)));
+const b64 = u8 => { u8 = new Uint8Array(u8); let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode(...u8.subarray(i, i + 32768)); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const meta = () => { try { return JSON.parse(localStorage.getItem(META) || 'null'); } catch { return null; } };
 export const lockIsOn = () => !!meta();
-export const isUnlocked = () => !!key;
+export const isUnlocked = () => !!docKey;
+export const normAnswer = a => String(a || '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-async function makeKey(pin, salt) {
-  const base = await crypto.subtle.importKey('raw', enc.encode(pin), 'PBKDF2', false, ['deriveKey']);
+async function slowKey(secret, salt) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(secret), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: ROUNDS, hash: 'SHA-256' }, base,
     { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 async function seal(k, bytes) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  return { iv: b64(iv), data: await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, bytes) };
+  return { iv: b64(iv), data: b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, bytes)) };
 }
-const open = (k, box) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, k, box.data instanceof ArrayBuffer ? box.data : unb64(box.data));
+const unseal = async (k, box) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, k, unb64(box.data)));
+async function wrapWith(secret, raw) { const salt = crypto.getRandomValues(new Uint8Array(16)); return { salt: b64(salt), box: await seal(await slowKey(secret, salt), raw) }; }
+const unwrapWith = async (secret, w) => unseal(await slowKey(secret, unb64(w.salt)), w.box);
+const useRaw = async raw => { docRaw = raw; docKey = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']); };
+const answersSecret = (ids, answers) => ids.map((id, i) => id + ':' + normAnswer(answers[i])).join('|');
 
-/* ---------- storage (IndexedDB) ---------- */
-function db() {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open('pdf-vault', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('files', { keyPath: 'id' });
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-  });
+/* ---------- PIN + questions ---------- */
+/** Turn the lock on. answers: three strings for question ids qids. */
+export async function setupLock(pin, qids, answers) {
+  checkPin(pin);
+  if (new Set(qids).size !== 3 || qids.some(i => !(i in QUESTIONS))) throw new Error('Pick three different questions.');
+  if (answers.some(a => normAnswer(a).length < 2)) throw new Error('Answer all three questions.');
+  const raw = crypto.getRandomValues(new Uint8Array(32));
+  const m = { kid: b64(crypto.getRandomValues(new Uint8Array(9))), pin: await wrapWith(pin, raw), qids, qs: await wrapWith(answersSecret(qids, answers), raw) };
+  localStorage.setItem(META, JSON.stringify(m)); localStorage.removeItem(FAILS);
+  await useRaw(raw);
 }
-async function tx(mode, fn) {
-  const d = await db();
-  return new Promise((res, rej) => {
-    const t = d.transaction('files', mode), st = t.objectStore('files'); let out;
-    Promise.resolve(fn(st)).then(v => { out = v; });
-    t.oncomplete = () => { d.close(); res(out); }; t.onerror = () => { d.close(); rej(t.error); };
-  });
+function checkPin(pin) { if (String(pin).length < MIN_PIN) throw new Error(`Use at least ${MIN_PIN} numbers or letters.`); }
+export async function changePin(pin) {
+  checkPin(pin); if (!docRaw) throw new Error('Unlock first.');
+  const m = meta(); m.pin = await wrapWith(pin, docRaw); localStorage.setItem(META, JSON.stringify(m));
 }
-const allRecords = () => tx('readonly', st => new Promise(r => { const q = st.getAll(); q.onsuccess = () => r(q.result); }));
-
-/* ---------- PIN ---------- */
-export async function setPin(pin) {
-  if (String(pin).length < 4) throw new Error('Use at least 4 numbers or letters.');
-  const salt = crypto.getRandomValues(new Uint8Array(16)), k = await makeKey(pin, salt);
-  const check = await seal(k, enc.encode(CHECK));
-  if (key && lockIsOn()) await rewrap(key, k);          // changing the PIN: re-scramble every private file
-  localStorage.setItem(META, JSON.stringify({ salt: b64(salt), check: { iv: check.iv, data: b64(check.data) } }));
-  key = k;
-}
-export async function tryPin(pin) {
-  const m = meta(); if (!m) return true;
+async function guarded(fn) {
   const wait = waitLeft(); if (wait) throw new Error(`Too many tries. Wait ${Math.ceil(wait / 1000)} seconds.`);
-  try {
-    const k = await makeKey(pin, unb64(m.salt));
-    if (dec.decode(await open(k, m.check)) !== CHECK) throw 0;
-    key = k; localStorage.removeItem(FAILS); return true;
-  } catch {
-    const f = JSON.parse(localStorage.getItem(FAILS) || '{"n":0,"t":0}'); f.n++; f.t = Date.now();
-    localStorage.setItem(FAILS, JSON.stringify(f));
-    return false;
-  }
+  try { await useRaw(await fn()); localStorage.removeItem(FAILS); return true; }
+  catch { const f = fails(); f.n++; f.t = Date.now(); localStorage.setItem(FAILS, JSON.stringify(f)); return false; }
 }
+export const tryPin = pin => guarded(() => unwrapWith(pin, meta().pin));
+/** Forgot PIN: answer the 3 questions, then choose a new PIN. */
+export async function resetWithAnswers(answers, newPin) {
+  checkPin(newPin);
+  const m = meta();
+  if (!await guarded(() => unwrapWith(answersSecret(m.qids, answers), m.qs))) return false;
+  await changePin(newPin); return true;
+}
+const fails = () => { try { return JSON.parse(localStorage.getItem(FAILS)) || { n: 0, t: 0 }; } catch { return { n: 0, t: 0 }; } };
 function waitLeft() {
-  const f = JSON.parse(localStorage.getItem(FAILS) || '{"n":0,"t":0}');
-  if (f.n < 5) return 0;
-  const ms = 30000 * 2 ** Math.min(f.n - 5, 6);       // 30 s, then longer each time
-  return Math.max(0, f.t + ms - Date.now());
+  const f = fails(); if (f.n < 5) return 0;
+  return Math.max(0, f.t + 30000 * 2 ** Math.min(f.n - 5, 6) - Date.now());   // 30 s, then longer each time
 }
-export function lockNow() { if (!lockIsOn()) return; key = null; showLockScreen(); }
-export async function removeLock() {
-  if ((await allRecords()).length) throw new Error('Delete or save out your private files first.');
-  localStorage.removeItem(META); localStorage.removeItem(FAILS); key = null;
-}
-async function eraseEverything() {
-  await tx('readwrite', st => st.clear());
-  localStorage.removeItem(META); localStorage.removeItem(FAILS); key = null;
-}
+const waitMsg = fallback => waitLeft() ? `Too many tries. Wait ${Math.ceil(waitLeft() / 1000)} seconds.` : fallback;
+export function lockNow() { if (!lockIsOn()) return; docKey = docRaw = null; showLockScreen(); }
+export function removeLock() { localStorage.removeItem(META); localStorage.removeItem(FAILS); docKey = docRaw = null; }
 
-/* ---------- private files ---------- */
-export async function addFile(bytes, name) {
-  if (!key) throw new Error('Unlock first.');
-  const body = await seal(key, bytes), nm = await seal(key, enc.encode(name));
-  const rec = { id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()), size: bytes.byteLength, date: Date.now(), body, name: nm };
-  await tx('readwrite', st => st.put(rec));
-  return rec.id;
+/* ---------- locked documents (.pdflock in Downloads) ---------- */
+export const isLockedFile = bytes => !!bytes && bytes.length > 12 && dec.decode(bytes.subarray(0, 8)) === MAGIC;
+
+export async function lockBytes(pdfBytes, name, pin) {
+  if (!docKey) throw new Error('Unlock first.');
+  const head = { kid: meta().kid, pin: await wrapWith(pin, docRaw), name: await seal(docKey, enc.encode(name)) };
+  const body = await seal(docKey, pdfBytes);
+  head.iv = body.iv;
+  const h = enc.encode(JSON.stringify(head)), data = unb64(body.data);
+  const out = new Uint8Array(12 + h.length + data.length);
+  out.set(enc.encode(MAGIC)); new DataView(out.buffer).setUint32(8, h.length); out.set(h, 12); out.set(data, 12 + h.length);
+  return out;
 }
-export async function listFiles() {
-  if (!key) return [];
-  const out = [];
-  for (const r of await allRecords()) out.push({ id: r.id, size: r.size, date: r.date, name: dec.decode(await open(key, r.name)) });
-  return out.sort((a, b) => b.date - a.date);
+function readLocked(bytes) {
+  const n = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8);
+  return { head: JSON.parse(dec.decode(bytes.subarray(12, 12 + n))), data: bytes.subarray(12 + n) };
 }
-export async function readFile(id) {
-  const r = await tx('readonly', st => new Promise(res => { const q = st.get(id); q.onsuccess = () => res(q.result); }));
-  return { name: dec.decode(await open(key, r.name)), bytes: new Uint8Array(await open(key, r.body)) };
+async function decryptWith(key, head, data) {
+  const pdf = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(head.iv) }, key, data));
+  return { name: dec.decode(await unseal(key, head.name)), bytes: pdf };
 }
-export const deleteFile = id => tx('readwrite', st => st.delete(id));
-async function rewrap(oldK, newK) {
-  for (const r of await allRecords()) {
-    const body = await seal(newK, await open(oldK, r.body)), name = await seal(newK, await open(oldK, r.name));
-    await tx('readwrite', st => st.put({ ...r, body, name }));
-  }
+/** Opens a .pdflock file. Uses this phone's key if it matches, otherwise asks for the PIN it was saved with. */
+export async function openLockedFile(bytes, askPin = askFilePin) {
+  const { head, data } = readLocked(bytes);
+  if (lockIsOn() && !docKey) { showLockScreen(); throw new Error('Unlock the app first, then open the file again.'); }
+  if (docKey && head.kid === meta()?.kid) return decryptWith(docKey, head, data);
+  const pin = await askPin(); if (pin == null) return null;
+  let raw;
+  try { raw = await unwrapWith(pin, head.pin); } catch { throw new Error('That PIN does not open this file.'); }
+  return decryptWith(await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']), head, data);
+}
+function askFilePin() {
+  return new Promise(res => {
+    const body = openSheet(`<h2>Locked document</h2><p>This file was locked on another phone, or with an older PIN. Enter the PIN it was saved with.</p>
+      <input type="password" id="filePin" class="pin" inputmode="numeric" autocomplete="off">
+      <div class="actions"><button class="btn primary" id="fpGo">Open</button><button class="btn" id="fpNo">Cancel</button></div>`, () => res(null));
+    $('#fpGo', body).onclick = () => { const v = $('#filePin', body).value; res(v); closeSheet(); };
+    $('#fpNo', body).onclick = () => closeSheet();
+  });
+}
+const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}`; };
+async function saveLocked() {
+  const pin = await askThisPin(); if (pin == null) return;
+  if (!await guarded(() => unwrapWith(pin, meta().pin))) { toast(waitMsg('That PIN is not right.')); return saveLocked(); }
+  const pdf = await hooks.getOutput(); if (!pdf) return;
+  const out = await lockBytes(pdf, hooks.outName(), pin);
+  // The real file name is hidden inside the locked file.
+  downloadBytes(out, `Locked document ${stamp()}.pdflock`, 'application/octet-stream');
+  closeSheet();
+  if (!native) toast('Locked copy saved to Downloads.', 3500);
+}
+function askThisPin() {
+  return new Promise(res => {
+    const body = openSheet(`<h2>Save a locked copy</h2><p>A locked copy goes to your <b>Downloads</b> folder. Only this app can open it, with your PIN. Enter your PIN to save it.</p>
+      <input type="password" id="savePin" class="pin" inputmode="numeric" autocomplete="off">
+      <div class="actions"><button class="btn primary" id="spGo">Save to Downloads</button><button class="btn" id="spNo">Cancel</button></div>`, () => res(null));
+    $('#spGo', body).onclick = () => res($('#savePin', body).value);
+    $('#spNo', body).onclick = () => closeSheet();
+  });
 }
 
 /* ---------- screens ---------- */
+const qSelect = (id, pick) => `<select id="${id}" class="qsel">${QUESTIONS.map((q, i) => `<option value="${i}"${i === pick ? ' selected' : ''}>${esc(q)}</option>`).join('')}</select>`;
+
 function showLockScreen() {
   let el = $('#lockScreen');
-  if (!el) {
-    el = document.createElement('div'); el.id = 'lockScreen';
-    el.innerHTML = `<div class="lock-card">
+  if (!el) { el = document.createElement('div'); el.id = 'lockScreen'; document.body.appendChild(el); }
+  el.innerHTML = `<div class="lock-card">
       <h1>PDF Editor</h1><p class="company">EverLife Software</p>
       <label for="lockPin">Enter your PIN to open your documents</label>
       <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" enterkeyhint="go">
       <button class="btn primary big" id="lockGo">Unlock</button>
       <p id="lockMsg" role="alert"></p>
       <button class="btn row" id="lockForgot">Forgot your PIN?</button></div>`;
-    document.body.appendChild(el);
-    const go = async () => {
-      const pin = $('#lockPin').value; $('#lockMsg').textContent = 'Checking…';
-      try {
-        if (await tryPin(pin)) { el.hidden = true; $('#lockPin').value = ''; $('#lockMsg').textContent = ''; hooks.onUnlock?.(); }
-        else $('#lockMsg').textContent = 'That PIN is not right.';
-      } catch (e) { $('#lockMsg').textContent = e.message; }
-    };
-    $('#lockGo').onclick = go;
-    $('#lockPin').onkeydown = e => { if (e.key === 'Enter') go(); };
-    $('#lockForgot').onclick = async () => {
-      if (!confirm('There is no way to get a forgotten PIN back, and nobody can open the private files without it.\n\nErase all private files and remove the lock?')) return;
-      await eraseEverything(); el.hidden = true; toast('Private files erased. The lock is off.', 4000);
-    };
-  }
+  const go = async () => {
+    $('#lockMsg').textContent = 'Checking…';
+    try {
+      if (await tryPin($('#lockPin').value)) { el.hidden = true; hooks.onUnlock?.(); }
+      else $('#lockMsg').textContent = waitMsg('That PIN is not right.');
+    } catch (e) { $('#lockMsg').textContent = e.message; }
+  };
+  $('#lockGo').onclick = go;
+  $('#lockPin').onkeydown = e => { if (e.key === 'Enter') go(); };
+  $('#lockForgot').onclick = showForgot;
   el.hidden = false; setTimeout(() => $('#lockPin')?.focus(), 50);
 }
 
-/** Call once at start. hooks: { getOutput, outName, openBytes, hasPdf } */
+function showForgot() {
+  const el = $('#lockScreen'), m = meta();
+  el.innerHTML = `<div class="lock-card left">
+    <h2>Reset your PIN</h2><p>Answer your three security questions.</p>
+    ${m.qids.map((q, i) => `<label for="fa${i}">${esc(QUESTIONS[q])}</label><input id="fa${i}" type="text" autocomplete="off" class="ans">`).join('')}
+    <label for="np1">New PIN (${MIN_PIN} or more numbers or letters)</label><input id="np1" type="password" inputmode="numeric" autocomplete="off" class="pin">
+    <label for="np2">Type the new PIN again</label><input id="np2" type="password" inputmode="numeric" autocomplete="off" class="pin">
+    <button class="btn primary big" id="fGo">Reset PIN</button><p id="lockMsg" role="alert"></p>
+    <button class="btn row" id="fBack">Back</button></div>`;
+  $('#fBack').onclick = showLockScreen;
+  $('#fGo').onclick = async () => {
+    const msg = $('#lockMsg');
+    if ($('#np1').value !== $('#np2').value) { msg.textContent = 'The two PINs don\'t match.'; return; }
+    msg.textContent = 'Checking…';
+    try {
+      if (await resetWithAnswers([0, 1, 2].map(i => $('#fa' + i).value), $('#np1').value)) { el.hidden = true; toast('PIN reset. You\'re in.', 3500); hooks.onUnlock?.(); }
+      else msg.textContent = waitMsg('One or more answers are not right.');
+    } catch (e) { msg.textContent = e.message; }
+  };
+}
+
+/** Call once at start. hooks: { getOutput, outName, openBytes, hasPdf, pickFile } */
 export function initLock(h) {
   hooks = h || {};
+  if (localStorage.getItem('lock.v1')) { localStorage.removeItem('lock.v1'); localStorage.removeItem(FAILS); }  // first version is replaced
+  try { indexedDB.deleteDatabase('pdf-vault'); } catch {}
   if (lockIsOn()) showLockScreen();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) awayAt = Date.now();
-    else if (lockIsOn() && key && awayAt && Date.now() - awayAt > AUTO_LOCK_MS) lockNow();
+    else if (lockIsOn() && docKey && awayAt && Date.now() - awayAt > AUTO_LOCK_MS) lockNow();
   });
 }
 
 export async function openVault() {
   if (!lockIsOn()) {
-    const body = openSheet(`<h2>Lock &amp; private files</h2>
-      <p>Set a PIN to lock this app. You can then keep <b>private files</b> inside the app. They are scrambled with your PIN, so nobody can read them without it.</p>
-      <p><b>Write your PIN down somewhere safe.</b> If it's forgotten, the private files can't be opened by anyone.</p>
-      <label for="pin1">New PIN (4 or more numbers or letters)</label><input type="password" id="pin1" inputmode="numeric" autocomplete="off" class="pin">
+    const body = openSheet(`<h2>Lock &amp; locked documents</h2>
+      <p>Set a PIN to lock this app. You can then save <b>locked copies</b> of your PDFs to your Downloads folder. Nobody can open them without this app and your PIN.</p>
+      <label for="pin1">New PIN (${MIN_PIN} or more numbers or letters)</label><input type="password" id="pin1" inputmode="numeric" autocomplete="off" class="pin">
       <label for="pin2">Type it again</label><input type="password" id="pin2" inputmode="numeric" autocomplete="off" class="pin">
+      <h3>Security questions</h3><p>Pick three. If you forget your PIN, answering these lets you set a new one.</p>
+      ${[0, 1, 2].map(i => `<label for="q${i}">Question ${i + 1}</label>${qSelect('q' + i, i)}<input type="text" id="a${i}" autocomplete="off" class="ans" placeholder="Your answer">`).join('')}
       <div class="actions"><button class="btn primary" id="pinSet">Turn on the lock</button><button class="btn" id="pinCancel">Cancel</button></div>`);
     $('#pinCancel', body).onclick = closeSheet;
     $('#pinSet', body).onclick = async () => {
-      const a = $('#pin1', body).value, b = $('#pin2', body).value;
-      if (a !== b) return toast('The two PINs don\'t match.');
-      try { await setPin(a); toast('Lock is on. Private files are ready.', 3500); openVault(); }
-      catch (e) { toast(e.message, 4000); }
+      if ($('#pin1', body).value !== $('#pin2', body).value) return toast('The two PINs don\'t match.');
+      const qids = [0, 1, 2].map(i => +$('#q' + i, body).value), ans = [0, 1, 2].map(i => $('#a' + i, body).value);
+      const b = $('#pinSet', body); b.disabled = true; b.textContent = 'Setting up…';
+      try { await setupLock($('#pin1', body).value, qids, ans); toast('Lock is on.', 3000); openVault(); }
+      catch (e) { toast(e.message, 4000); b.disabled = false; b.textContent = 'Turn on the lock'; }
     };
     return;
   }
-  if (!key) return showLockScreen();
-  const files = await listFiles();
-  const body = openSheet(`<h2>Private files</h2>
-    <p>Kept inside this app, scrambled with your PIN. They are not in Downloads.</p>
-    ${hooks.hasPdf?.() ? '<button class="btn primary row" id="vAdd">Save this PDF to private files</button>' : ''}
-    <div id="vList">${files.length ? files.map(f => `<div class="vrow" data-id="${f.id}"><div><b>${esc(f.name)}</b><small>${fmtSize(f.size)} · ${new Date(f.date).toLocaleDateString()}</small></div>
-      <button class="btn" data-v="open">Open</button><button class="btn" data-v="del">Delete</button></div>`).join('') : '<p><i>No private files yet.</i></p>'}</div>
+  if (!docKey) return showLockScreen();
+  const body = openSheet(`<h2>Lock &amp; locked documents</h2>
+    <p>Locked copies are saved to your <b>Downloads</b> folder. To open one, tap <b>Open file</b> at the top and pick it.</p>
+    ${hooks.hasPdf?.() ? '<button class="btn primary row" id="vAdd">Save a locked copy of this PDF to Downloads</button>' : '<p><i>Open a PDF first to save a locked copy of it.</i></p>'}
+    <button class="btn row" id="vOpen">Open a locked document</button>
     <button class="btn row" id="vLock">Lock now</button>
     <button class="btn row" id="vPin">Change PIN</button>
     <button class="btn row" id="vOff">Turn off the lock</button>
     <button class="btn row" id="vClose">Close</button>`);
   $('#vClose', body).onclick = closeSheet;
+  $('#vOpen', body).onclick = () => { closeSheet(); hooks.pickFile?.(); };
   $('#vLock', body).onclick = () => { closeSheet(); lockNow(); };
-  $('#vAdd', body) && ($('#vAdd', body).onclick = async () => {
-    const bytes = await hooks.getOutput(); if (!bytes) return;
-    await addFile(bytes, hooks.outName()); toast('Saved to private files.'); openVault();
-  });
+  $('#vAdd', body) && ($('#vAdd', body).onclick = saveLocked);
   $('#vPin', body).onclick = () => {
-    const b2 = openSheet(`<h2>Change PIN</h2><label for="pin1">New PIN</label><input type="password" id="pin1" inputmode="numeric" autocomplete="off" class="pin">
+    const b2 = openSheet(`<h2>Change PIN</h2><label for="pin1">New PIN (${MIN_PIN} or more)</label><input type="password" id="pin1" inputmode="numeric" autocomplete="off" class="pin">
       <label for="pin2">Type it again</label><input type="password" id="pin2" inputmode="numeric" autocomplete="off" class="pin">
+      <p>Locked copies you already saved still open in this app. On another phone, they need the PIN they were saved with.</p>
       <div class="actions"><button class="btn primary" id="pinSet">Change PIN</button><button class="btn" id="pinCancel">Cancel</button></div>`);
     $('#pinCancel', b2).onclick = openVault;
     $('#pinSet', b2).onclick = async () => {
       if ($('#pin1', b2).value !== $('#pin2', b2).value) return toast('The two PINs don\'t match.');
-      try { await setPin($('#pin1', b2).value); toast('PIN changed.'); openVault(); } catch (e) { toast(e.message, 4000); }
+      try { await changePin($('#pin1', b2).value); toast('PIN changed.'); openVault(); } catch (e) { toast(e.message, 4000); }
     };
   };
-  $('#vOff', body).onclick = async () => {
-    try { await removeLock(); closeSheet(); toast('The lock is off.'); } catch (e) { toast(e.message, 4000); }
-  };
-  $('#vList', body).onclick = async e => {
-    const btn = e.target.closest('[data-v]'); if (!btn) return;
-    const id = btn.closest('.vrow').dataset.id;
-    if (btn.dataset.v === 'open') { const f = await readFile(id); closeSheet(); await hooks.openBytes(f.bytes, f.name); }
-    else if (confirm('Delete this private file for good?')) { await deleteFile(id); openVault(); }
+  $('#vOff', body).onclick = () => {
+    if (!confirm('Turn off the lock?\n\nLocked copies in Downloads stay locked. They can still be opened with the PIN they were saved with.')) return;
+    removeLock(); closeSheet(); toast('The lock is off.');
   };
 }

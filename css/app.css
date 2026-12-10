@@ -189,3 +189,12 @@ h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: 
 #lockMsg { min-height: 1.4em; font-weight: 700; color: #ffd9a0; }
 .vrow { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 2px solid var(--line); }
 .vrow > div { flex: 1; min-width: 0; } .vrow b { display: block; overflow-wrap: anywhere; } .vrow small { color: var(--text); }
+.tool { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#lockScreen { overflow-y: auto; align-items: flex-start; padding-top: max(12vh, 20px); }
+.lock-card.left { text-align: left; }
+.lock-card.left label { font-size: 17px; margin: 12px 0 6px; }
+.lock-card h2, .sheet-body h3 { color: var(--accent); margin: 14px 0 6px; }
+input.ans, select.qsel { width: 100%; font: 600 18px var(--body); padding: 10px; background: #0b0e12; color: #fff;
+  border: 3px solid var(--line); border-radius: 12px; margin-bottom: 6px; }
+input.ans:focus, select.qsel:focus { border-color: var(--accent); outline: none; }
+input.ans::placeholder { color: #d8cfbd; }

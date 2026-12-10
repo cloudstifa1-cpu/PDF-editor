@@ -28,7 +28,8 @@ Run `python3 .github/basic_checks.py` before pushing.
 - Build 4: Open Word/Excel/PowerPoint/CSV → PDF (`js/office.js`, test `tests/test_office.py`). Android Open with / Share accept them too.
 - Build 5: Convert files = DocFlip copied in as `convert.html` (libs in `vendor/docflip/`, test `tests/test_convert.py`). Saves through AndroidBridge in the APK.
 - Look: EverLife theme (dark + gold, Cinzel/EB Garamond in `fonts/`, hub-style buttons), test `tests/test_theme.py`. Keep text bright (tests check 7:1).
-- Lock & private files: `js/vault.js` (PIN → PBKDF2 → AES-GCM, IndexedDB `pdf-vault`), test `tests/test_vault.py`.
+- Lock & locked documents: `js/vault.js` (random doc key wrapped by PIN and by 3 security answers; locked copies saved to Downloads as `.pdflock`, magic `EVLOCK2`), test `tests/test_vault.py`. Raven wants files in Downloads, not kept inside the app.
+- One Open button (top bar). Tool hints only on long press.
 
 ## Next
 - Pick from GAPS.md. Top item: keep mixed bold/italic inside a Word line, and Word headers/footers.
