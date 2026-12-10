@@ -174,3 +174,18 @@ h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: 
 #topbar { gap: 6px; }
 #topbar .btn.icon { min-width: 40px; padding: 6px; }
 #btnOpen { font-size: 13px; letter-spacing: 0; }
+
+/* Lock screen + private files */
+#lockScreen { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: radial-gradient(ellipse 120% 60% at 50% 0%, #2a2112 0%, #12151b 45%, #0b0e12 100%); }
+#lockScreen[hidden] { display: none; }
+.lock-card { width: 100%; max-width: 380px; text-align: center; }
+.lock-card h1 { color: var(--accent); font-size: 32px; margin: 0; }
+.lock-card .company { font-family: var(--title); letter-spacing: .18em; text-transform: uppercase; font-size: 14px; margin: 4px 0 24px; color: #fff3d6; }
+.lock-card label { display: block; font-weight: 700; margin-bottom: 8px; font-size: 19px; }
+#lockPin, .sheet-body input.pin { width: 100%; font: 700 26px var(--body); letter-spacing: .3em; text-align: center; padding: 12px;
+  background: #0b0e12; color: #fff; border: 3px solid var(--line); border-radius: 14px; }
+#lockPin:focus, .sheet-body input.pin:focus { border-color: var(--accent); outline: none; }
+#lockMsg { min-height: 1.4em; font-weight: 700; color: #ffd9a0; }
+.vrow { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 2px solid var(--line); }
+.vrow > div { flex: 1; min-width: 0; } .vrow b { display: block; overflow-wrap: anywhere; } .vrow small { color: var(--text); }

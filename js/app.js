@@ -4,6 +4,7 @@ import { $, toast, busy, openSheet, closeSheet, esc, swatchesHtml, wireSwatches,
          downloadBytes, loadImageFile, nativeShare, native } from './ui.js';
 import { buildPdf } from './export.js';
 import { isOffice, officeToPdf, pdfName } from './office.js';
+import { initLock, openVault } from './vault.js';
 import { openForms } from './forms.js';
 import { openReader } from './reader.js';
 import { openOcr } from './ocr.js';
@@ -665,6 +666,7 @@ const ACTIONS = {
   ocr: () => S.pdf ? openOcr(S.current || 1) : toast('Open a PDF first.'),
   create: () => openCreate(),
   convertfiles: () => { location.href = 'convert.html'; },
+  vault: () => openVault(),
   organize: () => need() && lazy('./pages.js', 'openOrganize'),
   combine: () => lazy('./pages.js', 'openCombine'),
   convert: () => need() && lazy('./convert.js', 'openConvert'),
@@ -728,3 +730,9 @@ async function openIncoming() {
 }
 window.onIncomingFile = openIncoming;
 openIncoming();
+
+// Lock screen + Private files (js/vault.js)
+initLock({
+  getOutput, outName, hasPdf: () => !!S.pdf,
+  openBytes: (bytes, name) => loadBytes(bytes, name, { newTab: true }),
+});

@@ -60,6 +60,12 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 - In the Android app, Save puts the file straight into Downloads.
 - DocFlip on Netlify still works on its own; this is a copy, so changes to one don't change the other.
 
+## Lock & private files (Dec 2026)
+- Optional PIN lock (home screen and menu: **Lock & private files**). With it on, the app opens to a lock screen, and locks again after a minute away.
+- **Private files** are kept inside the app, scrambled with AES-256 using a key made from the PIN (PBKDF2, 310,000 rounds). File names are scrambled too. Nothing is sent anywhere.
+- 5 wrong PINs → a wait that grows each time. Forgotten PIN = private files can't be recovered ("Forgot your PIN?" erases them and removes the lock).
+- Files saved with Save PDF still go to Downloads and are NOT protected by the lock; use Password protect for those.
+
 ## Look (Dec 2026)
 - EverLife theme: dark slate with a gold glow, gold accents, hub-style buttons (dark card, gold bar on the left).
 - Fonts: Cinzel (titles, buttons) and EB Garamond (reading text), both free (OFL) and stored in `fonts/` so they work offline.
