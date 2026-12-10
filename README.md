@@ -58,6 +58,7 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 - Pictures: JPG, PNG, WebP, GIF, SVG → JPG, PNG, WebP, or one PDF. PDF → one JPG/PNG per page.
 - Spreadsheets: Excel/CSV either way. Zip files together, or unzip.
 - In the Android app, Save puts the file straight into Downloads.
+- The file list only lets you pick types it can convert (others are greyed out).
 - DocFlip on Netlify still works on its own; this is a copy, so changes to one don't change the other.
 
 ## Lock & locked documents (Dec 2026)

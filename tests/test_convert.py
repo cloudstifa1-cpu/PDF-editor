@@ -41,6 +41,8 @@ async def main():
             await pg.wait_for_url('**/convert.html')
             check('home screen button opens Convert files', await pg.text_content('h1') == 'Convert files')
             check('Back to PDF Editor button is there', await pg.is_visible('#backToEditor'))
+            acc = await pg.get_attribute('#file', 'accept') or ''
+            check('file list greys out what it can\'t convert', all(t in acc for t in ('.docx', '.pdf', 'image/png', '.epub', 'text/csv', 'application/zip')) and 'msword' not in acc and '*/*' not in acc)
 
             # bright text: the main words must be near-white on the dark page
             ratio = await pg.evaluate("""() => {
