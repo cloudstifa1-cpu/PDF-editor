@@ -56,6 +56,11 @@ jobs:
       - name: Lock and private files test
         run: python tests/test_vault.py
 
+      - name: iPhone (Safari engine) test
+        run: |
+          python -m playwright install --with-deps webkit
+          python tests/test_iphone.py
+
       - name: Build APK
         working-directory: android
         run: gradle --no-daemon  assembleRelease

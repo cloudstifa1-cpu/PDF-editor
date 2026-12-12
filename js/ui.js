@@ -70,7 +70,21 @@ export function downloadBytes(bytes, name, type = 'application/pdf') {
     toB64(blob).then(b => toast(native.saveFile(name, blob.type || type, b), 3500)).catch(e => toast('Could not save: ' + e.message, 4000));
     return;
   }
-  const url = URL.createObjectURL(bytes instanceof Blob ? bytes : new Blob([bytes], { type }));
+  const blob0 = bytes instanceof Blob ? bytes : new Blob([bytes], { type });
+  if (isIOS()) {    // iPhone/iPad: the share sheet has "Save to Files"
+    try {
+      const file = new File([blob0], name, { type: blob0.type || type });
+      if (navigator.canShare?.({ files: [file] })) {
+        navigator.share({ files: [file] }).catch(e => { if (e.name !== 'AbortError') plainDownload(blob0, name); });
+        return;
+      }
+    } catch {}
+  }
+  plainDownload(blob0, name);
+}
+export const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function plainDownload(blob, name) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = name;
   document.body.appendChild(a); a.click(); a.remove();

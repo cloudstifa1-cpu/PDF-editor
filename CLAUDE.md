@@ -15,6 +15,9 @@ PDF Editor: A private PDF app that runs in the browser on phones, desktops and l
 - Avoid passwords; no paid services without warning Raven first with the cost.
 - This repo is public on purpose. Don't make it private.
 
+## Website (iPhone testers)
+Cloudflare Workers project `pdf-editor` → https://pdf-editor.cloudstifa1.workers.dev/ (auto-deploys from `Main`). `wrangler.jsonc` + `.assetsignore` keep the signing key, notes and tests off the site. iPhone: Safari → Share → Add to Home Screen. Test: `tests/test_iphone.py` (WebKit).
+
 ## How builds work
 Push to `Main` (capital M; the lowercase `main` branch is an old copy) → GitHub Actions runs the tests and builds the APK, then puts it on the **"latest" release** (Releases → latest → download the APK on the phone).
 Run `python3 .github/basic_checks.py` before pushing.
@@ -30,6 +33,7 @@ Run `python3 .github/basic_checks.py` before pushing.
 - Look: EverLife theme (dark + gold, Cinzel/EB Garamond in `fonts/`, hub-style buttons), test `tests/test_theme.py`. Keep text bright (tests check 7:1).
 - Lock & locked documents: `js/vault.js` (random doc key wrapped by PIN and by 3 security answers; locked copies saved to Downloads as `.pdflock`, magic `EVLOCK2`), test `tests/test_vault.py`. Raven wants files in Downloads, not kept inside the app.
 - One Open button (top bar). Tool hints only on long press.
+- GitHub Actions blocked by a GitHub billing problem (Dec 2026): build the APK locally with `gradle --init-script` pointing at Google's Maven Central mirror (`maven-central.storage-download.googleapis.com/maven2`) + `google()`.
 
 ## Next
 - Pick from GAPS.md. Top item: keep mixed bold/italic inside a Word line, and Word headers/footers.

@@ -1,0 +1,11 @@
+# Never publish these on the website (signing key, notes, tests, build files)
+.git
+.github
+android
+tests
+*.md
+*.py
+wrangler.jsonc
+.assetsignore
+.gitignore
+node_modules

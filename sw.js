@@ -1,6 +1,6 @@
 // Offline support. App files: try network first (so updates show up), fall back to cache.
 // Big library files: cache first (they never change for a given version).
-const CACHE = 'pdf-editor-v17';
+const CACHE = 'pdf-editor-v18';
 const SHELL = [
   './', 'index.html', 'convert.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/ui.js', 'js/export.js', 'js/forms.js', 'js/reader.js', 'js/ocr.js', 'js/create.js', 'js/signature.js',
@@ -9,8 +9,12 @@ const SHELL = [
   'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs', 'vendor/pdf-lib.min.js', 'icons/icon-192.png',
 ];
 
+// Safari (iPhone) refuses a response that was redirected, so store a clean copy.
+const clean = async res => res.redirected ? new Response(await res.blob(), { status: res.status, statusText: res.statusText, headers: res.headers }) : res;
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(async u => {
+    const res = await fetch(u, { cache: 'no-cache' }); if (res.ok) await c.put(u, await clean(res));
+  }))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
@@ -25,12 +29,12 @@ self.addEventListener('fetch', e => {
     if (isVendor) {
       const hit = await cache.match(e.request);
       if (hit) return hit;
-      const res = await fetch(e.request);
+      const res = await clean(await fetch(e.request));
       if (res.ok) cache.put(e.request, res.clone());
       return res;
     }
     try {
-      const res = await fetch(e.request, { cache: 'no-cache' });   // always check for a newer app
+      const res = await clean(await fetch(e.request, { cache: 'no-cache' }));   // always check for a newer app
       if (res.ok) cache.put(e.request, res.clone());
       return res;
     } catch {

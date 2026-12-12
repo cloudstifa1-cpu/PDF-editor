@@ -1,0 +1,6 @@
+// Cloudflare Workers: publish the app as static files. Name must match the Cloudflare project (pdf-editor).
+{
+  "name": "pdf-editor",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "." }
+}

@@ -69,6 +69,12 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 - How it works: a random document key scrambles the files. It's kept on the phone twice, wrapped with the PIN and with the answers (PBKDF2-SHA256, 310,000 rounds). Each locked file also carries the key wrapped with its PIN.
 - Tools explain themselves on a **long press**; a normal tap just picks the tool.
 
+## iPhone / browser install (Dec 2026)
+- Live at **https://pdf-editor.cloudstifa1.workers.dev/** (Cloudflare, updates on every push to Main).
+- iPhone: open it in **Safari** → Share → **Add to Home Screen**. Works offline after the first visit.
+- On iPhone, Save opens the share sheet → **Save to Files** (downloads don't work well in home-screen apps).
+- The site never publishes the signing key, notes or tests (`.assetsignore`).
+
 ## Look (Dec 2026)
 - EverLife theme: dark slate with a gold glow, gold accents, hub-style buttons (dark card, gold bar on the left).
 - Fonts: Cinzel (titles, buttons) and EB Garamond (reading text), both free (OFL) and stored in `fonts/` so they work offline.

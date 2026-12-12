@@ -1,6 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="Free, private file converter. Convert Word to PDF, PDF to Word, ePub, text, pictures (JPG, PNG, WebP), Excel and CSV, and zip files. Works on phones and computers, and nothing is uploaded.">
-<meta name="theme-color" content="#1f6f5c">
+<meta name="theme-color" content="#0b0e12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="PDF Editor">
 <link rel="canonical" href="https://docflip.netlify.app/">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -1093,6 +1096,15 @@ async function save(r){
     const msg=window.AndroidBridge.saveFile(r.name,r.blob.type||"application/octet-stream",bytesToB64(u8));
     status(msg||("Saved to your Downloads folder: "+r.name),"ok");
     return;
+  }
+  if(/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)){
+    try{   // iPhone/iPad: the share sheet has "Save to Files"
+      const f=new File([r.blob],r.name,{type:r.blob.type||"application/octet-stream"});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){
+        try{await navigator.share({files:[f]});status("Saved: "+r.name,"ok");return;}
+        catch(e){if(e.name==="AbortError")return;}
+      }
+    }catch(e){}
   }
   let dl=null;
   if(window.claude&&window.claude.use){try{dl=await window.claude.use("downloads");}catch(e){dl=null;}}
