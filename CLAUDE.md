@@ -33,6 +33,7 @@ Run `python3 .github/basic_checks.py` before pushing.
 - Look: EverLife theme (dark + gold, Cinzel/EB Garamond in `fonts/`, hub-style buttons), test `tests/test_theme.py`. Keep text bright (tests check 7:1).
 - Lock & locked documents: `js/vault.js` (random doc key wrapped by PIN and by 3 security answers; locked copies saved to Downloads as `.pdflock`, magic `EVLOCK2`), test `tests/test_vault.py`. Raven wants files in Downloads, not kept inside the app.
 - One Open button (top bar). Tool hints only on long press.
+- Signing: release APKs use the PRIVATE EverLife key (`everlife-pdf-editor.p12`, alias `everlife-pdf-editor`, cert SHA-256 E4:23:37:7C…BA:72). Never in the repo. Env: PDF_KEYSTORE, PDF_KEYSTORE_PASSWORD; CI secret PDF_KEYSTORE_B64. Raven keeps the backup. From v4.0 on; phones with 3.x must uninstall once. Old sideload key = debug only.
 - GitHub Actions blocked by a GitHub billing problem (Dec 2026): build the APK locally with `gradle --init-script` pointing at Google's Maven Central mirror (`maven-central.storage-download.googleapis.com/maven2`) + `google()`.
 
 ## Next

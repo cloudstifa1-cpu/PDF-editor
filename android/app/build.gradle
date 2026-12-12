@@ -19,12 +19,23 @@ android {
         applicationId 'com.everlife.pdfeditor'
         minSdk 29
         targetSdk 34
-        versionCode 6
-        versionName '3.9.1'
+        versionCode 7
+        versionName '4.0'
     }
     signingConfigs {
-        // Fixed key so each new APK installs as an update over the old one.
-        // Make a separate, private key before publishing on Google Play.
+        // Private release key (EverLife). It is NEVER in this repo. The build reads it from:
+        //   PDF_KEYSTORE (path to the .p12 file), PDF_KEYSTORE_PASSWORD, PDF_KEY_ALIAS
+        // GitHub Actions makes the file from the PDF_KEYSTORE_B64 secret.
+        if (System.getenv('PDF_KEYSTORE')) {
+            everlife {
+                storeFile file(System.getenv('PDF_KEYSTORE'))
+                storeType 'pkcs12'
+                storePassword System.getenv('PDF_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('PDF_KEY_ALIAS') ?: 'everlife-pdf-editor'
+                keyPassword System.getenv('PDF_KEYSTORE_PASSWORD')
+            }
+        }
+        // Old public test key: debug builds only.
         sideload {
             storeFile file('sideload.keystore')
             storePassword 'pdfeditor'
@@ -33,7 +44,11 @@ android {
         }
     }
     buildTypes {
-        release { minifyEnabled false; signingConfig signingConfigs.sideload }
+        release {
+            minifyEnabled false
+            if (System.getenv('PDF_KEYSTORE')) signingConfig signingConfigs.everlife
+            else throw new GradleException('Release APKs need the private EverLife key: set PDF_KEYSTORE, PDF_KEYSTORE_PASSWORD (see CLAUDE.md).')
+        }
         debug { signingConfig signingConfigs.sideload }
     }
     sourceSets { main { assets.srcDirs += [webOut.get().asFile] } }

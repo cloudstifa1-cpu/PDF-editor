@@ -61,9 +61,16 @@ jobs:
           python -m playwright install --with-deps webkit
           python tests/test_iphone.py
 
-      - name: Build APK
+      - name: Build APK (signed with the private EverLife key from secrets)
         working-directory: android
-        run: gradle --no-daemon  assembleRelease
+        env:
+          PDF_KEYSTORE_B64: ${{ secrets.PDF_KEYSTORE_B64 }}
+          PDF_KEYSTORE_PASSWORD: ${{ secrets.PDF_KEYSTORE_PASSWORD }}
+          PDF_KEY_ALIAS: ${{ secrets.PDF_KEY_ALIAS }}
+        run: |
+          echo "$PDF_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          PDF_KEYSTORE="$RUNNER_TEMP/release.p12" gradle --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/release.p12"
 
       - name: Put APK on the "latest" release
         env:
