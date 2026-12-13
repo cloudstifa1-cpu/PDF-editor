@@ -5,6 +5,7 @@ name: Build APK
 on:
   push:
     branches: [Main]
+    paths-ignore: ['**.md']  # notes-only commits don't run (usage rule 2026-12-06)
   workflow_dispatch:
 
 permissions:

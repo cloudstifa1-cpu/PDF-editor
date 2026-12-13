@@ -38,3 +38,4 @@ Run `python3 .github/basic_checks.py` before pushing.
 
 ## Next
 - Pick from GAPS.md. Top item: keep mixed bold/italic inside a Word line, and Word headers/footers.
+- Never search inside `vendor/` (OCR + PDF libraries, several MB each). Use `grep --exclude-dir=vendor`.
