@@ -37,10 +37,23 @@ async def main():
             pg.on('pageerror', lambda e: errs.append(str(e)))
             await pg.goto(f'http://localhost:{PORT}/')
 
-            await pg.click("#welcome [data-act=\"convertfiles\"]")
-            await pg.wait_for_url('**/convert.html')
-            check('home screen button opens Convert files', await pg.text_content('h1') == 'Convert files')
-            check('Back to PDF Editor button is there', await pg.is_visible('#backToEditor'))
+            # With a PDF open and unsaved, Convert files opens inside the app: no "leave this page", PDF stays open
+            dialogs = []
+            pg.on('dialog', lambda d: (dialogs.append(d.message), asyncio.ensure_future(d.dismiss())))
+            await pg.set_input_files('#filePdf', FIX('sample.pdf')); await pg.wait_for_selector('.page canvas')
+            await pg.evaluate("() => import('/js/app.js').then(m => { m.S.dirty = true; })")
+            await pg.click('#btnMenu'); await pg.click('#menu [data-act="convertfiles"]')
+            await pg.wait_for_selector('#convertPane', state='visible')
+            fr = pg.frame_locator('#convertFrame')
+            await fr.locator('h1').wait_for()
+            check('Convert files opens inside the app (no page change)', pg.url.rstrip('/').endswith(str(PORT)) and await fr.locator('h1').text_content() == 'Convert files', pg.url)
+            check('no "leave this page" warning', not dialogs, str(dialogs))
+            await fr.locator('#backToEditor').click()
+            await pg.wait_for_selector('#convertPane', state='hidden')
+            check('Close brings you back with the PDF still open', await pg.is_visible('.page canvas') and 'sample' in await pg.inner_text('#docName'))
+            await pg.evaluate("() => import('/js/app.js').then(m => { m.S.dirty = false; })")
+            await pg.goto(f'http://localhost:{PORT}/convert.html')
+            check('on its own, the converter still has its Back button', await pg.is_visible('#backToEditor') and 'Back' in await pg.text_content('#backToEditor'))
             acc = await pg.get_attribute('#file', 'accept') or ''
             check('file list greys out what it can\'t convert', all(t in acc for t in ('.docx', '.pdf', 'image/png', '.epub', 'text/csv', 'application/zip')) and 'msword' not in acc and '*/*' not in acc)
 

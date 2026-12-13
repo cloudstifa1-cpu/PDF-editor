@@ -86,6 +86,7 @@ h1{color:var(--accent);text-shadow:0 0 24px rgba(242,181,68,.35)}
 <div class="wrap">
   <header>
     <a class="btn small" id="backToEditor" href="index.html">← Back to PDF Editor</a>
+    <script>if(window.parent!==window){const b=document.getElementById("backToEditor");b.textContent="✕ Close";b.addEventListener("click",e=>{e.preventDefault();parent.postMessage({type:"closeConvert"},location.origin);});}</script>
     <h1>Convert files</h1>
     <p class="sub">Convert documents, pictures, spreadsheets and zip files. Everything runs on your own device. Nothing is uploaded.</p>
   </header>
@@ -1091,9 +1092,10 @@ $("saveAll").onclick=async()=>{
 };
 
 async function save(r){
-  if(window.AndroidBridge){   // PDF Editor Android app: save straight into Downloads
+  const AB=window.AndroidBridge||(window.parent!==window&&window.parent.AndroidBridge);
+  if(AB){   // PDF Editor Android app: save straight into Downloads
     const u8=new Uint8Array(await r.blob.arrayBuffer());
-    const msg=window.AndroidBridge.saveFile(r.name,r.blob.type||"application/octet-stream",bytesToB64(u8));
+    const msg=AB.saveFile(r.name,r.blob.type||"application/octet-stream",bytesToB64(u8));
     status(msg||("Saved to your Downloads folder: "+r.name),"ok");
     return;
   }

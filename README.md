@@ -53,7 +53,7 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 - Not drawn yet: Word headers/footers and floating text boxes, mixed bold inside one line, slide backgrounds/themes, charts, SmartArt, EMF/SVG pictures. Old .doc and .ppt files aren't supported. See GAPS.md.
 
 ## Build 5 — Convert files (DocFlip built in) (done)
-- 🔁 **Convert files** on the home screen and in the menu opens the full DocFlip converter inside the app (`convert.html`). Works offline — its libraries are in `vendor/docflip/`.
+- 🔁 **Convert files** on the home screen and in the menu opens the full DocFlip converter inside the app (`convert.html`). It opens on top of the editor (no page change), so an open PDF stays open; ✕ Close returns to it. Works offline — its libraries are in `vendor/docflip/`.
 - Documents: Word, PDF, Text, Rich Text, OpenDocument, Web page, ePub — any direction.
 - Pictures: JPG, PNG, WebP, GIF, SVG → JPG, PNG, WebP, or one PDF. PDF → one JPG/PNG per page.
 - Spreadsheets: Excel/CSV either way. Zip files together, or unzip.

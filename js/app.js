@@ -94,6 +94,7 @@ async function closeDoc() {
 
 // Phone Back button: closes whatever is open first, then the PDF, instead of leaving the app
 window.addEventListener('popstate', async () => {
+  if (!$('#convertPane').hidden) return closeConvert();
   if (!$('#sheet').hidden) return closeSheet();
   if (!$('#menu').hidden) return ($('#menu').hidden = true);
   if (!$('#reader').hidden) return $('#readerClose').click();
@@ -102,7 +103,7 @@ window.addEventListener('popstate', async () => {
 // Browsers ignore a "back" step unless it's added during a tap, so add it on taps while something is open.
 const armBack = () => {
   if (history.state?.doc) return;
-  if (S.pdf || !$('#sheet').hidden || !$('#menu').hidden || !$('#reader').hidden) history.pushState({ doc: 1 }, '');
+  if (S.pdf || !$('#sheet').hidden || !$('#menu').hidden || !$('#reader').hidden || !$('#convertPane').hidden) history.pushState({ doc: 1 }, '');
 };
 document.addEventListener('pointerup', () => setTimeout(armBack, 0), true);
 document.addEventListener('click', () => setTimeout(armBack, 0), true);
@@ -674,7 +675,7 @@ const ACTIONS = {
   forms: () => S.pdf ? openForms() : toast('Open a PDF first.'),
   ocr: () => S.pdf ? openOcr(S.current || 1) : toast('Open a PDF first.'),
   create: () => openCreate(),
-  convertfiles: () => { location.href = 'convert.html'; },
+  convertfiles: () => openConvert(),
   vault: () => openVault(),
   organize: () => need() && lazy('./pages.js', 'openOrganize'),
   combine: () => lazy('./pages.js', 'openCombine'),
@@ -751,4 +752,16 @@ initLock({
   getOutput, outName, hasPdf: () => !!S.pdf,
   openBytes: (bytes, name) => loadBytes(bytes, name, { newTab: true }),
   pickFile: () => $('#filePdf').click(),
+});
+
+// Convert files (DocFlip) opens on top of the app, so the open PDF stays and nothing asks to "leave the page".
+function openConvert() {
+  $('#menu').hidden = true;
+  const f = $('#convertFrame');
+  if (!f.getAttribute('src')) f.src = 'convert.html';
+  $('#convertPane').hidden = false;
+}
+function closeConvert() { $('#convertPane').hidden = true; }
+window.addEventListener('message', e => {
+  if (e.origin === location.origin && e.data?.type === 'closeConvert') closeConvert();
 });
