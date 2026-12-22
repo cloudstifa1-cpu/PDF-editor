@@ -1,7 +1,7 @@
 @import url(fonts.css);
 :root {
-  --bg: #0b0e12; --panel: #161b22; --line: #3a4352; --text: #f6f1e6;
-  --accent: #f2b544; --accent-text: #120d05; --danger: #ff6b5c; --sel: #00e5ff;
+  --bg: #0b0e12; --panel: #161b22; --line: #3a4352; --text: #f1f6f9;
+  --accent: #3fb0e0; --accent-text: #04121a; --danger: #ff6b5c; --sel: #00e5ff;
   --title: 'Cinzel', Georgia, serif; --body: 'EB Garamond', Georgia, serif;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -47,7 +47,7 @@ body.drawing .page svg.overlay { touch-action: none; }
   background: var(--panel); color: var(--text); border: 2px solid transparent; border-radius: 10px;
   padding: 6px 4px; font-size: 22px; }
 .tool span { font-size: 13px; font-weight: 700; margin-top: 2px; }
-.tool.active { border-color: var(--accent); background: #2b2210; }
+.tool.active { border-color: var(--accent); background: #0f2c3b; }
 
 .sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.7); display: flex; align-items: flex-end; }
 .sheet[hidden] { display: none; }
@@ -143,8 +143,8 @@ body.drawing .page svg.overlay { touch-action: none; }
 /* Touchscreens zoom by pinching, so hide the + / − buttons there (kept for mouse users) */
 @media (pointer: coarse) { #zoomIn, #zoomOut { display: none; } }
 
-/* ===== EverLife theme: dark slate + gold, Cinzel titles, hub-style buttons ===== */
-body { background: radial-gradient(ellipse 120% 60% at 50% 0%, #2a2112 0%, #12151b 45%, #0b0e12 100%) fixed; }
+/* ===== EverLife theme: dark slate + cerulean blue, Cinzel titles, hub-style buttons ===== */
+body { background: radial-gradient(ellipse 120% 60% at 50% 0%, #0f2836 0%, #12151b 45%, #0b0e12 100%) fixed; }
 #topbar, #tools, #tabs { background: rgba(14, 17, 22, .94); border-color: var(--line); }
 h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: .02em; }
 .btn { background: var(--panel); color: var(--text); border: 3px solid var(--line); border-radius: 16px;
@@ -158,12 +158,12 @@ h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: 
 .tool { border-radius: 14px; border-color: var(--line); min-width: 72px; padding: 12px 8px; justify-content: center; }
 .tool span { font-size: 13px; margin-top: 0; }
 #welcome { padding: 34px 18px 40px; }
-#welcome h1 { font-size: 34px; margin: 0; color: var(--accent); text-shadow: 0 0 24px rgba(242, 181, 68, .35); }
-#welcome .company { margin: 4px 0 18px; font-family: var(--title); font-weight: 600; font-size: 15px; letter-spacing: .18em; color: #fff3d6; text-transform: uppercase; }
+#welcome h1 { font-size: 34px; margin: 0; color: var(--accent); text-shadow: 0 0 24px rgba(63, 176, 224, .35); }
+#welcome .company { margin: 4px 0 18px; font-family: var(--title); font-weight: 600; font-size: 15px; letter-spacing: .18em; color: #d9f0fb; text-transform: uppercase; }
 #welcome .intro { max-width: 420px; margin: 0 auto 22px; font-size: 20px; color: var(--text); }
 #btnOpen { line-height: 1.05; padding: 6px 12px; }
 #btnOpen small { display: block; font-family: var(--body); font-size: 12px; font-weight: 700; letter-spacing: 0; }
-#toast { background: #1d2129; color: #fff6e0; border: 2px solid var(--accent); box-shadow: 0 6px 24px rgba(0, 0, 0, .6); font-family: var(--body); font-size: 18px; }
+#toast { background: #1d2129; color: #eef8fd; border: 2px solid var(--accent); box-shadow: 0 6px 24px rgba(0, 0, 0, .6); font-family: var(--body); font-size: 18px; }
 .sheet-body { background: #12161c; border-top: 3px solid var(--accent); }
 #tools[hidden], #pageInfo[hidden] { display: none; }
 #btnOpen { font-size: 14px; padding: 5px 10px; flex: 0 0 auto; }
@@ -175,16 +175,16 @@ h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: 
 
 /* Lock screen + private files */
 #lockScreen { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px;
-  background: radial-gradient(ellipse 120% 60% at 50% 0%, #2a2112 0%, #12151b 45%, #0b0e12 100%); }
+  background: radial-gradient(ellipse 120% 60% at 50% 0%, #0f2836 0%, #12151b 45%, #0b0e12 100%); }
 #lockScreen[hidden] { display: none; }
 .lock-card { width: 100%; max-width: 380px; text-align: center; }
 .lock-card h1 { color: var(--accent); font-size: 32px; margin: 0; }
-.lock-card .company { font-family: var(--title); letter-spacing: .18em; text-transform: uppercase; font-size: 14px; margin: 4px 0 24px; color: #fff3d6; }
+.lock-card .company { font-family: var(--title); letter-spacing: .18em; text-transform: uppercase; font-size: 14px; margin: 4px 0 24px; color: #d9f0fb; }
 .lock-card label { display: block; font-weight: 700; margin-bottom: 8px; font-size: 19px; }
 #lockPin, .sheet-body input.pin { width: 100%; font: 700 26px var(--body); letter-spacing: .3em; text-align: center; padding: 12px;
   background: #0b0e12; color: #fff; border: 3px solid var(--line); border-radius: 14px; }
 #lockPin:focus, .sheet-body input.pin:focus { border-color: var(--accent); outline: none; }
-#lockMsg { min-height: 1.4em; font-weight: 700; color: #ffd9a0; }
+#lockMsg { min-height: 1.4em; font-weight: 700; color: #bfe6f8; }
 .vrow { display: flex; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 2px solid var(--line); }
 .vrow > div { flex: 1; min-width: 0; } .vrow b { display: block; overflow-wrap: anywhere; } .vrow small { color: var(--text); }
 .tool { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -195,7 +195,7 @@ h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: 
 input.ans, select.qsel { width: 100%; font: 600 18px var(--body); padding: 10px; background: #0b0e12; color: #fff;
   border: 3px solid var(--line); border-radius: 12px; margin-bottom: 6px; }
 input.ans:focus, select.qsel:focus { border-color: var(--accent); outline: none; }
-input.ans::placeholder { color: #d8cfbd; }
+input.ans::placeholder { color: #c5d3da; }
 
 /* Convert files opens on top of the app */
 #convertPane { position: fixed; inset: 0; z-index: 90; background: #0b0e12; }
@@ -213,7 +213,7 @@ input.ans::placeholder { color: #d8cfbd; }
   #pageInfo .btn.icon { min-width: 44px; padding: 8px; }
 }
 
-/* bottom tools: gold arrows show there are more, tap to slide */
+/* bottom tools: blue arrows show there are more, tap to slide */
 #toolBar { position: relative; flex: none; }
 #tools { scroll-padding-inline: 50px; scrollbar-width: none; }
 #tools::-webkit-scrollbar { display: none; }

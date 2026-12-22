@@ -185,7 +185,7 @@ async function docParts() {
 /** One-off writing help (used by templates). */
 export async function aiWrite(request) {
   try { return (await send({ system: WRITER, messages: [{ role: 'user', text: request }] })).trim(); }
-  catch (e) { throw new Error(e.message === 'NOKEY' ? 'Add your AI key first: ⋮ → ✨ AI Assistant → ⚙ Settings.' : e.message); }
+  catch (e) { throw new Error(e.message === 'NOKEY' ? 'Add your AI key first: ⋮ → AI Assistant → ⚙ Settings.' : e.message); }
 }
 
 /* ---------------- Screens ---------------- */
@@ -197,7 +197,7 @@ export function openAI() {
   const { p, key, model } = cfg();
   if (!key) return openSettings(true);
   S.chat ||= [];
-  const body = openSheet(`<div class="ai-head"><h2>✨ AI Assistant</h2><button class="btn" id="set">⚙ Settings</button></div>
+  const body = openSheet(`<div class="ai-head"><h2>AI Assistant</h2><button class="btn" id="set">⚙ Settings</button></div>
     <p class="ai-model">${esc(PROVIDERS[p].name)} · ${esc(model)}</p>
     <div class="org-bar">
       <button class="btn" data-q="Summarize this document in a short paragraph, then list the most important points.">📝 Summarize</button>
@@ -310,7 +310,7 @@ function openSettings(first = false) {
   const fill = (list, chosen) => { model.innerHTML = list.map(n => `<option ${n === chosen ? 'selected' : ''}>${esc(n)}</option>`).join(''); };
   const sync = () => {
     const p = prov.value, P = PROVIDERS[p];
-    $('#hint', body).innerHTML = `${P.keyHint}: <a href="${P.keyUrl}" target="_blank" rel="noopener" style="color:#ffd400">${P.keyUrl.replace('https://', '')}</a>`;
+    $('#hint', body).innerHTML = `${P.keyHint}: <a href="${P.keyUrl}" target="_blank" rel="noopener" style="color:#3fb0e0">${P.keyUrl.replace('https://', '')}</a>`;
     key.value = ls.get('key.' + p);
     fill([ls.get('model.' + p) || P.fallback], ls.get('model.' + p) || P.fallback);
   };

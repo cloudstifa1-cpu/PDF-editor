@@ -226,7 +226,7 @@ function fillTemplate(t) {
   const body = openSheet(`<h2>${t.name}</h2>${t.fields.map(f => {
     const v = esc(f.remember ? remembered(f.k) || (f.def?.() ?? '') : f.def?.() ?? '');
     return `<label>${esc(f.label)}</label>` + (f.type === 'area'
-      ? `<textarea data-k="${f.k}" ${f.big ? 'style="min-height:180px"' : ''}>${v}</textarea>${f.ai ? `<button class="btn" data-ai="${f.k}">✨ Write this with AI</button>` : ''}`
+      ? `<textarea data-k="${f.k}" ${f.big ? 'style="min-height:180px"' : ''}>${v}</textarea>${f.ai ? `<button class="btn" data-ai="${f.k}">Write this with AI</button>` : ''}`
       : `<input type="text" data-k="${f.k}" value="${v}">`);
   }).join('')}
     <label>Page size</label><select id="sz"><option value="letter">Letter (US)</option><option value="a4">A4</option></select>

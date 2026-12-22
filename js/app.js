@@ -363,7 +363,7 @@ $('#tools').addEventListener('pointerdown', e => {
   pressTimer = setTimeout(() => { longPressed = true; toast(HINTS[b.dataset.tool] || b.textContent.trim(), 3500); }, 500);
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('#tools').addEventListener(ev, () => clearTimeout(pressTimer)));
-// Gold arrows at the ends of the tool bar: shown only when there are more tools that way.
+// Blue arrows at the ends of the tool bar: shown only when there are more tools that way.
 function toolArrows() {
   const t = $('#tools');
   $('#toolsLeft').hidden = t.hidden || t.scrollLeft < 4;
