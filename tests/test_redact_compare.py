@@ -49,6 +49,27 @@ try:
         t = g.evaluate("async () => { const { S } = await import('/js/app.js'), { openItems } = await import('/js/redact.js'); const P = S.pages[0]; return openItems(P, (await P.page.getTextContent()).items).map(i => i.str).join(' '); }")
         check('AI, reading mode and exports never see blacked-out words', 'ZEBRA' not in t and 'Public line' in t, t)
 
+        # black out a word everywhere, then look at the actual pixels
+        open_('new.pdf'); g.click('#btnMenu'); g.click('#menu [data-act="blackword"]'); g.fill('#bw', 'tenant MAY'); g.click('#go'); g.wait_for_function("() => /Blacked out 1 place/.test(document.querySelector('#toast').textContent)")
+        g.evaluate("() => document.querySelector('#toast').textContent = ''"); g.click('#btnMenu'); g.click('#menu [data-act="blackword"]'); g.fill('#bw', 'the'); g.click('#go'); g.wait_for_function("() => /Blacked out/.test(document.querySelector('#toast').textContent)")
+        res = g.evaluate("""async () => { const { S } = await import('/js/app.js'); const P = S.pages[0]; const it = P.text.items.find(i => i.str.includes('tenant'));
+          const c = document.createElement('canvas'), vp = P.page.getViewport({ scale: 3 }); c.width = vp.width; c.height = vp.height; const x = c.getContext('2d'); await P.page.render({ canvasContext: x, viewport: vp }).promise;
+          x.fillStyle = '#f00'; for (const b of S.annots.filter(a => a.type === 'redact' && a.page === 1)) x.fillRect(b.x * 3, b.y * 3, b.w * 3, b.h * 3);
+          const font = 13; x.font = '100px "Times New Roman", "Liberation Serif", Times'; return { n: S.annots.filter(a => a.type === 'redact').length, boxes: S.annots.filter(a => a.type === 'redact' && a.page === 1).map(b => [Math.round(b.x), Math.round(b.w)]) }; }""")
+        # Times 13: "The " is 23.5 wide and "tenant may" 57.5, starting at x = 72, so the word runs from 95.5 to 153
+        bx = [b for b in res['boxes'] if 45 < b[1] < 75]; check('black box sits right on the phrase', len(bx) == 1 and 92 <= bx[0][0] <= 95 and 153 <= sum(bx[0]) <= 157, res['boxes'])
+        g.evaluate("() => import('/js/app.js').then(m => m.S.annots.splice(0))")
+
+        # edit a whole paragraph
+        open_('para.pdf'); n = g.evaluate("async () => { const { findWord } = await import('/js/redact.js'); return [(await findWord('the')).count, (await findWord('the', true)).count]; }")
+        check('whole words only, unless asked', n == [11, 12], n)
+        g.click('.tool[data-tool="edittext"]'); r = g.evaluate("() => { const r = document.querySelector('.page svg').getBoundingClientRect(); return [r.x, r.y, r.width / 612]; }")
+        g.mouse.click(r[0] + 150 * r[2], r[1] + 128 * r[2]); g.click('#whole'); txt = g.input_value('#t')
+        check('whole paragraph is picked up, and only that paragraph', txt.startswith('The quick brown fox') and txt.endswith('final short line.') and 'Heading' not in txt and 'Next paragraph' not in txt and '\n' not in txt, txt)
+        g.fill('#t', txt.replace('quick brown', 'very slow and rather sleepy old brown')); g.click('#ok')
+        a = g.evaluate("() => import('/js/app.js').then(m => { const t = m.S.annots.find(a => a.type === 'text'); return { lines: t.text.split('\\n'), n: m.S.annots.filter(a => a.type === 'whiteout').length, x: t.x }; })")
+        check('new words flow onto the next lines', len(a['lines']) >= 4 and 'sleepy' in ' '.join(a['lines']) and a['n'] == 4 and all(len(l) < 80 for l in a['lines']), a)
+
         # compare
         d = g.evaluate("""async () => { const { diffWords } = await import('/js/compare.js'); const w = s => s.split(' ').filter(Boolean);
           const show = (a, b) => { a = w(a); b = w(b); return diffWords(a, b).map(c => a.slice(c.a0, c.a1).join(' ') + '>' + b.slice(c.b0, c.b1).join(' ')); };

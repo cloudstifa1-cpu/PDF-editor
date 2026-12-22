@@ -50,7 +50,7 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 
 ### Known limits
 - Layout is close, not exact: one font (Helvetica), so special letters outside Western European ones show as "?".
-- Not drawn yet: floating text boxes, slide backgrounds/themes, charts, SmartArt, EMF/SVG pictures. Old .doc and .ppt files aren't supported. See GAPS.md.
+- Not drawn yet: floating text boxes, slide backgrounds/themes, charts, SmartArt, EMF/SVG pictures. See GAPS.md.
 
 ## Build 5 — Convert files (DocFlip built in) (done)
 - 🔁 **Convert files** on the home screen and in the menu opens the full DocFlip converter inside the app (`convert.html`). It opens on top of the editor (no page change), so an open PDF stays open; ✕ Close returns to it. Works offline — its libraries are in `vendor/docflip/`.

@@ -1,5 +1,6 @@
 // Black out: words under a black box are really removed from the saved file, not just covered.
-import { S, pdfjsLib } from './app.js';
+import { S, pdfjsLib, addAnnots } from './app.js';
+import { $, openSheet, closeSheet, toast, busy } from './ui.js';
 import { safeText } from './export.js';
 
 export const boxesOn = n => S.annots.filter(a => a.type === 'redact' && a.page === n);
@@ -81,4 +82,59 @@ export async function removeHidden(bytes) {
   }
   for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref.toString())) ctx.delete(ref);
   return await doc.save({ updateFieldAppearances: false });
+}
+
+/* ---------------- Black out a word everywhere ---------------- */
+
+/** Finds a word or phrase on every page. Returns boxes to black out and the pages that have no text to search. */
+export async function findWord(phrase, inside = false) {
+  const want = phrase.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+'), boxes = [], blank = [];
+  if (!want) return { boxes, blank, count: 0 };
+  const letter = c => /[\p{L}\p{N}]/u.test(c || '');
+  const hits = t => [...t.matchAll(new RegExp(want, 'gi'))].filter(m => inside || !((letter(m[0][0]) && letter(t[m.index - 1])) || (letter(m[0].slice(-1)) && letter(t[m.index + m[0].length]))));
+  let count = 0; const pen = document.createElement('canvas').getContext('2d');
+  for (const P of S.pages) {
+    const tc = P.text ||= await P.page.getTextContent(), items = tc.items.filter(i => 'str' in i);
+    if (!items.some(i => i.str.trim())) {
+      const words = S.ocr[P.num]; if (!words) { blank.push(P.num); continue; }
+      let t = ''; const at = words.map(w => { const a = t.length; t += w.text + ' '; return [a, t.length - 1, w]; });
+      for (const m of hits(t)) { count++; for (const [a, b, w] of at) if (a < m.index + m[0].length && b > m.index) boxes.push({ page: P.num, x: w.x - 1, y: w.y - 1, w: w.w + 2, h: w.h + 2 }); }
+      continue;
+    }
+    if (!P.rendered) await P.page.getOperatorList();        // loads the page's own fonts, so letters are measured right
+    let t = ''; const at = items.map(it => { const a = t.length; t += it.str; const b = t.length; if (it.hasEOL) t += ' '; return [a, b, it]; });
+    for (const m of hits(t)) {
+      count++; const from = m.index, to = from + m[0].length;
+      for (const [a, b, it] of at) {
+        if (a >= to || b <= from || !it.str.trim()) continue;
+        const vpAt = placeOf(P.vp, it), i = Math.max(0, from - a), j = Math.min(b, to) - a;
+        if (Math.abs(vpAt.angle) > 0.02) { boxes.push({ page: P.num, x: vpAt.x, y: vpAt.y, w: vpAt.w, h: vpAt.h }); continue; }   // slanted text: cover the whole piece
+        let fam = tc.styles[it.fontName]?.fontFamily || 'sans-serif'; try { const f = P.page.commonObjs.get(it.fontName); if (f?.loadedName) fam = `"${f.loadedName}", ${fam}`; } catch {}
+        pen.font = `100px ${fam}`; const full = pen.measureText(it.str).width || 1, k = vpAt.w / full, pad = vpAt.size * 0.14;
+        const x0 = pen.measureText(it.str.slice(0, i)).width * k, x1 = pen.measureText(it.str.slice(0, j)).width * k;
+        boxes.push({ page: P.num, x: vpAt.x + x0 - (i ? pad : 1), y: vpAt.y, w: x1 - x0 + (i ? pad : 1) + (j < it.str.length ? pad : 1), h: vpAt.h });
+      }
+    }
+  }
+  return { boxes, blank, count };
+}
+
+export function openBlackWord() {
+  const body = openSheet(`<h2>Black out a word</h2><p>Type a word, name or number. Every place it appears gets a black box, and saving takes it out of the file for good.</p>
+    <input type="text" id="bw" placeholder="For example, a name" autocomplete="off">
+    <label class="check"><input type="checkbox" id="inside"> Also inside longer words</label>
+    <div class="actions"><button class="btn" id="x">Cancel</button><button class="btn primary" id="go">Black it out</button></div>`);
+  const inp = $('#bw', body); setTimeout(() => inp.focus(), 50);
+  $('#x', body).onclick = closeSheet;
+  $('#go', body).onclick = async () => {
+    const word = inp.value, inside = $('#inside', body).checked; if (!word.trim()) return toast('Type a word first.');
+    closeSheet(); busy('Looking for it…');
+    try {
+      const { boxes, blank, count } = await findWord(word, inside);
+      if (boxes.length) addAnnots(boxes.map(b => ({ type: 'redact', ...b })));
+      const scans = blank.length ? ` ${blank.length === 1 ? 'Page ' + blank[0] + ' is' : 'Pages ' + blank.slice(0, 8).join(', ') + ' are'} a scan. Run OCR there first, then do this again.` : '';
+      toast((count ? `Blacked out ${count} ${count === 1 ? 'place' : 'places'}. Look them over before you save.` : 'Not found.') + scans, scans ? 8000 : 5000);
+      if (boxes.length) S.pages[boxes[0].page - 1].el.scrollIntoView();
+    } catch (e) { console.error(e); toast('Could not search: ' + (e.message || e), 4500); } finally { busy(false); }
+  };
 }

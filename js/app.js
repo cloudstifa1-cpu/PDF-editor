@@ -542,13 +542,15 @@ function noteSheet(a, existing = false) {
   };
 }
 
-function textSheet(a, existing = false, extra = []) {
+function textSheet(a, existing = false, extra = [], { para = null, wrapW = 0, high = 0 } = {}) {
   const body = openSheet(`<h2>${existing ? 'Edit text' : 'Add text'}</h2>
     <textarea id="t">${esc(a.text)}</textarea>
     ${swatchesHtml(['#000000', '#1e88e5', '#e53935', '#43a047', '#ffffff'], a.color, 'c')}
     <label>Size: <b id="sv">${Math.round(a.size)}</b></label><input type="range" id="s" min="6" max="48" step="0.5" value="${a.size}">
+    ${para ? '<button class="btn row" id="whole">Edit the whole paragraph</button>' : ''}
     <div class="actions">${existing ? '<button class="btn danger" id="del">Delete</button>' : ''}
     <button class="btn" id="cancel">Cancel</button><button class="btn primary" id="ok">Save</button></div>`);
+  if (para) $('#whole', body).onclick = para;
   const color = wireSwatches(body);
   const t = $('#t', body), s = $('#s', body);
   s.oninput = () => ($('#sv', body).textContent = Math.round(s.value));
@@ -556,8 +558,9 @@ function textSheet(a, existing = false, extra = []) {
   $('#cancel', body).onclick = closeSheet;
   if (existing) $('#del', body).onclick = () => { deleteAnnot(a); closeSheet(); };
   $('#ok', body).onclick = () => {
-    const text = t.value.replace(/\s+$/, '');
-    const vals = { text, size: +s.value, color: color('c') || '#000000' };
+    let text = t.value.replace(/\s+$/, ''), size = +s.value;
+    if (wrapW) ({ text, size } = fitText(text, size, wrapW, high));
+    const vals = { text, size, color: color('c') || '#000000' };
     closeSheet();
     if (!text && !extra.length) return;
     if (existing) { pushUndo(); Object.assign(a, vals); redrawPage(a.page); }
@@ -628,7 +631,51 @@ async function editTextAt(p, x, y) {
     return;
   }
   const cover = { type: 'whiteout', page: p.num, x: hit.x - 1, y: hit.base - hit.fh * 0.95, w: hit.w + 2, h: hit.fh * 1.25 };
-  textSheet({ page: p.num, x: hit.x, y: hit.base - hit.fh * 0.8, size: +hit.fh.toFixed(1), color: '#000000', text: hit.str }, false, [cover]);
+  const lines = paragraphAt(p, hit);
+  const para = lines.length < 2 ? null : () => {
+    const x0 = Math.min(...lines.map(l => l.x)), x1 = Math.max(...lines.map(l => l.x + l.w)), first = lines[0], last = lines[lines.length - 1];
+    const all = lines.map(l => ({ type: 'whiteout', page: p.num, x: l.x - 1, y: l.base - l.fh * 0.95, w: l.w + 2, h: l.fh * 1.25 }));
+    const text = lines.map(l => l.str.trim()).reduce((a, b) => /[a-z]-$/.test(a) && /^[a-z]/.test(b) ? a.slice(0, -1) + b : a + ' ' + b);
+    textSheet({ page: p.num, x: x0, y: first.base - first.fh * 0.8, size: +first.fh.toFixed(1), color: '#000000', text }, false, all, { wrapW: x1 - x0 + 1, high: last.base - first.base + first.fh });
+  };
+  textSheet({ page: p.num, x: hit.x, y: hit.base - hit.fh * 0.8, size: +hit.fh.toFixed(1), color: '#000000', text: hit.str }, false, [cover], { para });
+}
+
+/** The lines of the paragraph around a tapped piece of text (level text only). */
+function paragraphAt(p, hit) {
+  const rows = [];
+  for (const it of p.text.items) {
+    if (!it.str?.trim()) continue;
+    const tx = pdfjsLib.Util.transform(p.vp.transform, it.transform); if (Math.abs(tx[1]) > Math.abs(tx[0]) * 0.02 || tx[0] <= 0) continue;
+    const g = { str: it.str, x: tx[4], base: tx[5], fh: Math.hypot(tx[2], tx[3]), w: it.width * p.vp.scale };
+    const r = rows.find(r => Math.abs(r.base - g.base) < g.fh * 0.3 && g.x - (r.x + r.w) < g.fh * 1.5 && r.x - (g.x + g.w) < g.fh * 1.5);
+    if (!r) { rows.push(g); continue; }
+    const left = g.x < r.x, a = left ? g : r, b = left ? r : g;
+    r.str = a.str + (b.x - (a.x + a.w) > g.fh * 0.15 && !/\s$/.test(a.str) && !/^\s/.test(b.str) ? ' ' : '') + b.str;
+    const end = Math.max(r.x + r.w, g.x + g.w); r.x = Math.min(r.x, g.x); r.w = end - r.x; r.fh = Math.max(r.fh, g.fh);
+  }
+  rows.sort((a, b) => a.base - b.base);
+  const me = rows.find(r => Math.abs(r.base - hit.base) < 1 && hit.x >= r.x - 1 && hit.x <= r.x + r.w); if (!me) return [];
+  const list = [me]; let gap = 0;
+  const near = (a, b) => rows.filter(r => !list.includes(r) && (b ? r.base > a.base : r.base < a.base) && Math.abs(r.base - a.base) < a.fh * 2.2 && r.x < a.x + a.w && r.x + r.w > a.x).sort((q, r) => Math.abs(q.base - a.base) - Math.abs(r.base - a.base))[0];
+  const fits = (up, low) => { const g = low.base - up.base; if (Math.abs(up.fh - low.fh) > up.fh * 0.12 || (gap && Math.abs(g - gap) > up.fh * 0.25)) return false; const wide = Math.max(...list.map(l => l.x + l.w), up.x + up.w, low.x + low.w);
+    if (up.x + up.w < wide - (wide - up.x) * 0.25 || low.x > up.x + up.fh * 0.8 || /^\s*([•\-–]|\(?\w{1,3}[.)])\s/.test(low.str)) return false; gap = g; return true; };
+  for (let n; (n = near(list[list.length - 1], true)) && fits(list[list.length - 1], n);) list.push(n);
+  for (let n; (n = near(list[0], false)) && fits(n, list[0]);) list.unshift(n);
+  return list;
+}
+
+/** Wraps text to a width. Shrinks it a little (down to 85%) when it would grow past the old paragraph. */
+function fitText(text, size, width, high) {
+  const pen = document.createElement('canvas').getContext('2d'), wrapAt = s => {
+    pen.font = `${s * 10}px Helvetica, Arial, sans-serif`; const out = [];
+    for (const para of text.split('\n')) { let line = ''; for (const w of para.split(/\s+/)) { const t = line ? line + ' ' + w : w; if (line && pen.measureText(t).width / 10 > width) { out.push(line); line = w; } else line = t; } out.push(line); }
+    return out;
+  };
+  let s = size, lines = wrapAt(s);
+  while (((lines.length - 1) * 1.2 + 1) * s > high + s * 0.4 && s > size * 0.85) { s -= 0.25; lines = wrapAt(s); }
+  if (((lines.length - 1) * 1.2 + 1) * s > high + s * 0.8) toast('That is longer than the old paragraph, so check that it does not cover the words below. Use Select to move it.', 5000);
+  return { text: lines.join('\n'), size: +s.toFixed(2) };
 }
 
 /* ---------------- Save / share / menu ---------------- */
@@ -692,6 +739,7 @@ const ACTIONS = {
   vault: () => openVault(),
   organize: () => need() && lazy('./pages.js', 'openOrganize'),
   combine: () => lazy('./pages.js', 'openCombine'),
+  blackword: () => need() && lazy('./redact.js', 'openBlackWord'),
   compare: () => need() && lazy('./compare.js', 'openCompare'),
   convert: () => need() && lazy('./convert.js', 'openConvert'),
   compress: () => need() && lazy('./compress.js', 'openCompress'),
