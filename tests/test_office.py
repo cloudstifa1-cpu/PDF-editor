@@ -75,7 +75,7 @@ async def main():
             check('Word: page break after text on the same line works', 'beforebreak' in words[0] and 'afterbreak' in words[1])
             check('Word: first page has its own header', 'FirstPageHeader' in words[0] and 'LeftHead' not in words[0])
             hd = {k: next(t for t in pp[1] if k in t['s']) for k in ('LeftHead', 'MidHead', 'RightHead')}
-            check('Word: header sits left, middle and right on one line', hd['LeftHead']['x'] < 60 and abs(hd['MidHead']['x'] + hd['MidHead']['w'] / 2 - 306) < 3 and abs(hd['RightHead']['x'] + hd['RightHead']['w'] - 558) < 3 and len({t['y'] for t in hd.values()}) == 1)
+            check('Word: header sits left, middle and right on one line', abs(hd['LeftHead']['x'] - 90) < 3 and abs(hd['MidHead']['x'] + hd['MidHead']['w'] / 2 - 306) < 3 and abs(hd['RightHead']['x'] + hd['RightHead']['w'] - 522) < 3 and len({t['y'] for t in hd.values()}) == 1)
             check('Word: header is on the following page too', 'LeftHead' in words[2])
             check('Word: new section has its own header', 'SectionTwoHeader' in words[-1] and 'LeftHead' not in words[-1])
             squash = [''.join(x.split()) for x in words]
@@ -108,7 +108,7 @@ async def main():
             second = next(row for i, row in enumerate(rows) if i and rows[i - 1][-1]['s'].startswith('first item'))
             check('Word list: second line lines up under the text', abs(second[0]['x'] - X('first item')) < 1)
             check('Word list: deeper levels sit further in', X('first item') < X('sub one') < X('deep one'))
-            check('Word: indented paragraph stays indented', abs(X('indented quote') - 54 - 72) < 1, X('indented quote'))
+            check('Word: indented paragraph stays indented', abs(X('indented quote') - 90 - 72) < 1, X('indented quote'))
 
             # pictures inside table cells
             r = await open_file('tablepics.docx')
@@ -126,13 +126,29 @@ async def main():
             near = lambda a, b: abs(a - b) < 1
             check('Word table: all pictures in the cells are drawn', len(body) == 5, f'{len(body)} of 5')
             check('Word table: picture sizes and shape kept', any(near(i['w'], 100) and near(i['h'], 50) for i in body) and any(near(i['w'], 50) and near(i['h'], 100) for i in body) and any(near(i['w'], 40) and near(i['h'], 20) for i in body))
-            check('Word table: too-wide picture is shrunk to its cell', any(near(i['w'], 246) and near(i['h'], 123) for i in body), str([round(i['w']) for i in body]))
-            cen = next(i for i in body if near(i['w'], 50)); check('Word table: centered picture is centered in its cell', near(cen['x'] + 25, 306 + 126))
+            check('Word table: too-wide picture is shrunk to its cell', any(near(i['w'], 210) and near(i['h'], 105) for i in body), str([round(i['w']) for i in body]))
+            cen = next(i for i in body if near(i['w'], 50)); check('Word table: centered picture is centered in its cell', near(cen['x'] + 25, 306 + 108))
             cap = next(i for i in body if near(i['w'], 100)); check('Word table: caption and picture keep their order', ty(g1, 'caption above') > cap['y'] + 49 and ty(g1, 'caption below') < cen['y'])
             check('Word table: table inside a table keeps its text', 'nestedone' in r['text'] and 'nestedtwo' in r['text'])
             check('Word table: header picture on every page', all(any(near(i['w'], 40) and i['y'] > 700 for i in q['pics']) for q in got))
             last = got[-1]; big = next((i for i in last['pics'] if near(i['w'], 200)), None)
             check('Word table: big picture moves to the next page whole', len(got) == 2 and big and big['y'] > 54 and ty(last, 'afterbig') < big['y'], f'{len(got)} pages')
+
+            # paper size and margins from the Word file
+            r = await open_file('paper.docx')
+            got = await pg.evaluate("""async () => { const { S } = await import('/js/app.js'), out = [];
+              for (let i = 1; i <= S.pdf.numPages; i++) { const p = await S.pdf.getPage(i), v = p.getViewport({ scale: 1 });
+                out.push({ size: [Math.round(v.width), Math.round(v.height)], t: (await p.getTextContent()).items.filter(t => t.str.trim()).map(t => ({ s: t.str, x: t.transform[4], y: t.transform[5], r: t.transform[4] + t.width })) }); }
+              return out; }""")
+            sizes = [q['size'] for q in got]
+            check('Word paper: legal, sideways letter, A4 and small pages keep their size', sizes == [[612, 1008], [792, 612], [595, 842], [595, 842], [300, 400]], str(sizes))
+            at = lambda i, s: next(t for t in got[i]['t'] if s in t['s'])
+            check('Word paper: left margin comes from the file', [round(at(i, s)['x']) for i, s in ((0, 'legal page'), (1, 'sideways page'), (2, 'a4 page'), (4, 'tiny page'))] == [144, 36, 72, 30])
+            check('Word paper: right margin comes from the file', all(t['r'] <= 612 - 72 + 1 for t in got[0]['t'] if 'HEAD' not in t['s']) and all(t['r'] <= 756.5 for t in got[1]['t']) and max(t['r'] for t in got[1]['t']) > 650)
+            check('Word paper: top margin comes from the file', 1008 - 144 - 20 < at(0, 'legal page')['y'] < 1008 - 144 and 612 - 36 - 20 < at(1, 'sideways page')['y'] < 612 - 36)
+            check('Word paper: margins can change partway down a page', round(at(2, 'narrow part')['x']) == 200 and at(2, 'narrow part')['y'] < at(2, 'a4 page')['y'])
+            check('Word paper: header fits the paper on each page', all(abs(at(i, 'HEADMID')['x'] / 2 + at(i, 'HEADMID')['r'] / 2 - c) < 2 for i, c in ((0, 342), (1, 396))))
+            check('Word paper: nothing runs off the paper', all(0 <= t['x'] and t['r'] <= q['size'][0] and 0 < t['y'] < q['size'][1] for q in got for t in q['t']))
 
             r = await open_file('sample.xlsx')
             check('Excel: sheet names and cells kept', all(s in r['text'] for s in ('Budget', 'Item', 'Cost', 'Paper', '12.5', 'Ink', 'printer')))

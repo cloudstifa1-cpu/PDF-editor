@@ -43,7 +43,7 @@ export class Writer {
     w.newPage();
     return w;
   }
-  get width() { return this.size[0] - this.m * 2; }
+  get width() { return this.size[0] - this.m - (this.mr ?? this.m); }
   newPage() { this.page = this.doc.addPage(this.size); this.y = this.size[1] - (this.top ?? this.m); }
   need(h) { if (this.y - h < (this.bottom ?? this.m)) this.newPage(); }
   gap(h) { this.y -= h; }

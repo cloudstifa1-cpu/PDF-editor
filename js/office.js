@@ -180,15 +180,15 @@ async function docxToPdf(bytes) {
   w.st = await wordStyles(zip); w.nums = await wordNumbers(zip, w.st);
   const body = dom.getElementsByTagNameNS(W, 'body')[0];
   const hf = await headersFooters(w, zip, rl, body);
-  w.top = hf.top; w.bottom = hf.bottom; w.y = w.size[1] - w.top;
+  hf.use(0); w.page.setSize(...w.size); w.y = w.size[1] - w.top;
   const starts = [0]; let sec = 0;                          // first page of each section
   for (const el of blocks(body)) {
     if (el.localName === 'tbl') { await wordTable(w, zip, rl, el); continue; }
     await wordPara(w, zip, rl, el);
     const pPr = kid(el, W, 'pPr');
     if (pPr && kid(pPr, W, 'sectPr') && hf.sections[sec + 1]) {
-      const cont = hf.sections[++sec].type === 'continuous';
-      if (!cont) w.newPage();
+      const was = String(w.size), cont = hf.sections[++sec].type === 'continuous' && String(hf.sections[sec].size) === was;   // new paper size always means a new page
+      hf.use(sec); if (!cont) w.newPage();
       starts.push(w.doc.getPageCount() - (cont ? 0 : 1));
     }
   }
@@ -196,17 +196,29 @@ async function docxToPdf(bytes) {
   return w.save();
 }
 
+/** Paper size and margins of a section, in points. Odd or broken values fall back to letter paper. */
+function paperOf(s) {
+  const num = (el, n) => { const v = el && attr(el, W, n); return v == null || isNaN(parseFloat(v)) ? null : parseFloat(v) / 20; };
+  const sz = s && kid(s, W, 'pgSz'), mar = s && kid(s, W, 'pgMar'), okay = v => v >= 100 && v <= 3000;
+  let size = [num(sz, 'w'), num(sz, 'h')]; if (!okay(size[0]) || !okay(size[1])) size = [612, 792];
+  let l = Math.max(0, num(mar, 'left') ?? 54) + Math.max(0, num(mar, 'gutter') ?? 0), r = Math.max(0, num(mar, 'right') ?? 54), t = Math.abs(num(mar, 'top') ?? 54), b = Math.abs(num(mar, 'bottom') ?? 54);
+  if (l + r > size[0] - 72) l = r = Math.min(54, size[0] * 0.1);
+  if (t + b > size[1] - 72) t = b = Math.min(54, size[1] * 0.1);
+  return { size, l, r, t, b, hd: Math.max(0, num(mar, 'header') ?? 28), ft: Math.max(0, num(mar, 'footer') ?? 28) };
+}
+
 /** Headers and footers: measures them first (so the page text leaves room), then draws them on every page. */
 async function headersFooters(w, zip, rl, body) {
-  const EDGE = 28, sections = [], parts = {};
+  const sections = [], parts = {};
   const setF = zip.file('word/settings.xml');
   const evenOdd = !!setF && on(xml(await setF.async('string')).getElementsByTagNameNS(W, 'evenAndOddHeaders')[0]) === true;
   let prev = {};
   for (const s of all(body, W, 'sectPr')) {
+    if (s.parentNode.localName === 'sectPrChange') continue;   // old settings kept by Track Changes
     const refs = { ...prev };
     for (const kind of ['header', 'footer']) for (const r of kids(s, W, kind + 'Reference')) refs[kind + ':' + (attr(r, W, 'type') || 'default')] = rl[r.getAttributeNS(R, 'id')];
     const start = attr(kid(s, W, 'pgNumType'), W, 'start');
-    sections.push({ refs, title: on(kid(s, W, 'titlePg')) === true, type: attr(kid(s, W, 'type'), W, 'val'), start: start === null ? null : +start });
+    sections.push({ ...paperOf(s), refs, title: on(kid(s, W, 'titlePg')) === true, type: attr(kid(s, W, 'type'), W, 'val'), start: start === null ? null : +start });
     prev = refs;
   }
   const render = async (part, page, y, fields) => {        // borrows the normal paragraph/table drawing
@@ -217,28 +229,29 @@ async function headersFooters(w, zip, rl, body) {
     finally { delete w.need; delete w.newPage; w.hf = null; back(); }
     const h = y - w.y; [w.page, w.y] = keep; return ink ? h : 0;
   };
-  let top = w.m, bottom = w.m;
-  for (const s of sections) for (const [key, target] of Object.entries(s.refs)) {
-    if (!target || parts[target]) continue;
+  if (!sections.length) sections.push({ ...paperOf(null), refs: {}, title: false, start: null });
+  const use = i => { const s = sections[i]; w.size = s.size; w.m = s.l; w.mr = s.r; w.top = s.top; w.bottom = s.bottom; };
+  for (const [n, s] of sections.entries()) { s.top = s.t; s.bottom = s.b; s.high = {}; use(n); for (const [key, target] of Object.entries(s.refs)) {
+    if (!target) continue;
     const path = resolve('word', target), f = zip.file(path); if (!f) continue;
-    const part = parts[target] = { root: xml(await f.async('string')).documentElement, rl: await rels(zip, path.replace(/([^/]+)$/, '_rels/$1.rels')) };
-    part.h = await render(part, null, 700, { page: 1, pages: 1 });
-    if (key.startsWith('header')) top = Math.min(260, Math.max(top, EDGE + part.h + 6)); else bottom = Math.min(260, Math.max(bottom, EDGE + part.h + 6));
-  }
+    const part = parts[target] ||= { root: xml(await f.async('string')).documentElement, rl: await rels(zip, path.replace(/([^/]+)$/, '_rels/$1.rels')) };
+    const h = s.high[target] = await render(part, null, 700, { page: 1, pages: 1 }), most = s.size[1] * 0.35;
+    if (key.startsWith('header')) s.top = Math.max(s.top, Math.min(most, s.hd + h + 6)); else s.bottom = Math.max(s.bottom, Math.min(most, s.ft + h + 6));
+  } }
   const draw = async starts => {
     const pages = w.doc.getPages(); let num = 0, sec = -1;
     for (let i = 0; i < pages.length; i++) {
       let first = false; num++;
       while (sec + 1 < starts.length && starts[sec + 1] <= i) { sec++; first = true; if (sections[sec]?.start != null) num = sections[sec].start; }
-      const s = sections[sec]; if (!s) continue;
+      const s = sections[sec]; if (!s) continue; use(sec);
       const which = first && s.title ? 'first' : evenOdd && num % 2 === 0 ? 'even' : 'default';
       for (const kind of ['header', 'footer']) {
-        const part = parts[s.refs[kind + ':' + which]]; if (!part?.h) continue;
-        await render(part, pages[i], kind === 'header' ? w.size[1] - EDGE : EDGE + part.h, { page: num, pages: pages.length });
+        const target = s.refs[kind + ':' + which], part = parts[target], h = s.high[target]; if (!part || !h) continue;
+        await render(part, pages[i], kind === 'header' ? w.size[1] - s.hd : s.ft + h, { page: num, pages: pages.length });
       }
     }
   };
-  return { sections, top, bottom, draw };
+  return { sections, use, draw };
 }
 
 function paraInfo(w, p) {
