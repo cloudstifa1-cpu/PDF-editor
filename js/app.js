@@ -363,6 +363,16 @@ $('#tools').addEventListener('pointerdown', e => {
   pressTimer = setTimeout(() => { longPressed = true; toast(HINTS[b.dataset.tool] || b.textContent.trim(), 3500); }, 500);
 });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('#tools').addEventListener(ev, () => clearTimeout(pressTimer)));
+// Gold arrows at the ends of the tool bar: shown only when there are more tools that way.
+function toolArrows() {
+  const t = $('#tools');
+  $('#toolsLeft').hidden = t.hidden || t.scrollLeft < 4;
+  $('#toolsRight').hidden = t.hidden || t.scrollLeft + t.clientWidth > t.scrollWidth - 4;
+}
+$('#tools').addEventListener('scroll', toolArrows, { passive: true });
+new ResizeObserver(toolArrows).observe($('#tools'));
+$('#toolsLeft').onclick = () => $('#tools').scrollBy({ left: -$('#tools').clientWidth * .7, behavior: 'smooth' });
+$('#toolsRight').onclick = () => $('#tools').scrollBy({ left: $('#tools').clientWidth * .7, behavior: 'smooth' });
 $('#tools').addEventListener('contextmenu', e => { if (e.target.closest('.tool')) e.preventDefault(); });
 $('#tools').addEventListener('click', async e => {
   const b = e.target.closest('.tool'); if (!b) return;
@@ -696,7 +706,7 @@ document.addEventListener('click', e => {
   ACTIONS[b.dataset.act]?.();
 });
 $('#btnOpen').onclick = ACTIONS.open;
-$('#btnMenu').onclick = () => ($('#menu').hidden = false);
+$('#btnMenu').onclick = () => { $('#menu').hidden = false; $('#menu .sheet-body').scrollTop = 0; };
 $('#menu').addEventListener('click', e => { if (e.target.id === 'menu') $('#menu').hidden = true; });
 
 $('#filePdf').addEventListener('change', async e => {

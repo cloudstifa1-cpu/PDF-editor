@@ -54,6 +54,9 @@ jobs:
       - name: Look-and-feel test
         run: python tests/test_theme.py
 
+      - name: Menu, page counter and tool bar test
+        run: python tests/test_interface.py
+
       - name: Lock and private files test
         run: python tests/test_vault.py
 

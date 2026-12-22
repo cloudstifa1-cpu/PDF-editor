@@ -17,18 +17,19 @@
 <body>
 <header id="topbar">
   <button id="btnOpen" class="btn primary">Open file<small>PDF · Word · Excel · PPT</small></button>
-  <span id="docName">No file open</span>
+  <div id="docBox">
+    <span id="docName">No file open</span>
+    <div id="pageInfo" hidden>
+      <button id="zoomOut" class="btn icon">−</button>
+      <span id="pageNum">1 / 1</span>
+      <button id="zoomIn" class="btn icon">+</button>
+    </div>
+  </div>
   <button id="btnAI" class="btn icon" title="AI Assistant" data-act="ai">✨</button>
   <button id="btnUndo" class="btn icon" title="Undo" disabled>↶</button>
   <button id="btnMenu" class="btn icon" title="More">⋮</button>
 </header>
 <div id="tabs" hidden></div>
-
-<div id="pageInfo" hidden>
-  <button id="zoomOut" class="btn icon">−</button>
-  <span id="pageNum">1 / 1</span>
-  <button id="zoomIn" class="btn icon">+</button>
-</div>
 
 <main id="viewer">
   <div id="welcome">
@@ -44,6 +45,8 @@
   <div id="pages"></div>
 </main>
 
+<div id="toolBar">
+<button id="toolsLeft" class="slide" aria-label="Show earlier tools" hidden>‹</button>
 <nav id="tools" hidden>
   <button class="tool active" data-tool="hand"><span>Move</span></button>
   <button class="tool" data-tool="select"><span>Select</span></button>
@@ -56,30 +59,47 @@
   <button class="tool" data-tool="image"><span>Image</span></button>
   <button class="tool" data-tool="whiteout"><span>Erase area</span></button>
 </nav>
+<button id="toolsRight" class="slide" aria-label="Show more tools" hidden>›</button>
+</div>
 
 <!-- Menu sheet -->
 <div id="menu" class="sheet" hidden>
   <div class="sheet-body">
-    <button class="btn row" data-act="ai">AI Assistant (ask, summarize, write)</button>
-    <button class="btn row" data-act="save">Save PDF</button>
-    <button class="btn row" data-act="share">Share PDF</button>
-    <button class="btn row" data-act="reader">Mobile reading mode</button>
-    <button class="btn row" data-act="forms">Fill form fields</button>
-    <button class="btn row" data-act="ocr">OCR this page (scan → text)</button>
-    <button class="btn row" data-act="organize">Organize pages (move, turn, delete)</button>
-    <button class="btn row" data-act="combine">Combine files</button>
-    <button class="btn row" data-act="convert">Export to Word, Excel, PowerPoint, images</button>
-    <button class="btn row" data-act="layout">Page layout (size, margins, crop, 2 per sheet)</button>
-    <button class="btn row" data-act="stamps">Page numbers, header, watermark</button>
-    <button class="btn row" data-act="pdfimages">Edit pictures in this page</button>
-    <button class="btn row" data-act="templates">New from a template</button>
-    <button class="btn row" data-act="compress">Compress (make smaller)</button>
-    <button class="btn row" data-act="protect">Password protect</button>
-    <button class="btn row" data-act="vault">Lock &amp; private files</button>
-    <button class="btn row" data-act="create">Create a new PDF</button>
-    <button class="btn row" data-act="convertfiles">Convert files</button>
-    <button class="btn row" data-act="closepdf">Close this PDF</button>
-    <button class="btn row" data-act="close">Close menu</button>
+    <div class="menu-top"><h2>Menu</h2><button class="btn" data-act="close">Close menu</button></div>
+    <button class="btn row" data-act="ai">AI Assistant<small>ask, summarize, write</small></button>
+    <h3>File</h3>
+    <div class="menu-group">
+      <button class="btn row" data-act="save">Save PDF</button>
+      <button class="btn row" data-act="share">Share PDF</button>
+      <button class="btn row" data-act="create">Create a new PDF</button>
+      <button class="btn row" data-act="templates">New from a template</button>
+      <button class="btn row" data-act="closepdf">Close this PDF</button>
+    </div>
+    <h3>Edit</h3>
+    <div class="menu-group">
+      <button class="btn row" data-act="forms">Fill form fields</button>
+      <button class="btn row" data-act="pdfimages">Edit pictures<small>in this page</small></button>
+      <button class="btn row" data-act="ocr">OCR this page<small>scan → text</small></button>
+      <button class="btn row" data-act="reader">Mobile reading mode</button>
+    </div>
+    <h3>Pages</h3>
+    <div class="menu-group">
+      <button class="btn row" data-act="organize">Organize pages<small>move, turn, delete</small></button>
+      <button class="btn row" data-act="combine">Combine files</button>
+      <button class="btn row" data-act="layout">Page layout<small>size, margins, crop, 2 per sheet</small></button>
+      <button class="btn row" data-act="stamps">Page numbers<small>header, watermark</small></button>
+    </div>
+    <h3>Convert</h3>
+    <div class="menu-group">
+      <button class="btn row" data-act="convert">Export<small>Word, Excel, PowerPoint, images</small></button>
+      <button class="btn row" data-act="convertfiles">Convert files</button>
+      <button class="btn row" data-act="compress">Compress<small>make smaller</small></button>
+    </div>
+    <h3>Lock</h3>
+    <div class="menu-group">
+      <button class="btn row" data-act="protect">Password protect</button>
+      <button class="btn row" data-act="vault">Lock &amp; private files</button>
+    </div>
   </div>
 </div>
 

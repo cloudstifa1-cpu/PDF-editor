@@ -22,8 +22,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 2px solid var(--line); }
 #docName { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
 
-#pageInfo { position: fixed; right: 8px; top: 70px; z-index: 5; display: flex; gap: 6px; align-items: center;
-  background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 4px; }
+#pageInfo { display: flex; gap: 6px; align-items: center; }
 #pageNum { font-weight: 700; min-width: 64px; text-align: center; }
 
 #viewer { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
@@ -140,14 +139,13 @@ body.drawing .page svg.overlay { touch-action: none; }
 #ieCrop i[data-h=nw] { left: -13px; top: -13px; } #ieCrop i[data-h=ne] { right: -13px; top: -13px; }
 #ieCrop i[data-h=sw] { left: -13px; bottom: -13px; } #ieCrop i[data-h=se] { right: -13px; bottom: -13px; }
 .ie-wrap { overflow: hidden; }
-body:has(#tabs:not([hidden])) #pageInfo { top: 112px; }
 .ver { text-align: center; font-weight: 700; color: var(--accent); }
 /* Touchscreens zoom by pinching, so hide the + / − buttons there (kept for mouse users) */
 @media (pointer: coarse) { #zoomIn, #zoomOut { display: none; } }
 
 /* ===== EverLife theme: dark slate + gold, Cinzel titles, hub-style buttons ===== */
 body { background: radial-gradient(ellipse 120% 60% at 50% 0%, #2a2112 0%, #12151b 45%, #0b0e12 100%) fixed; }
-#topbar, #tools, #pageInfo, #tabs { background: rgba(14, 17, 22, .94); border-color: var(--line); }
+#topbar, #tools, #tabs { background: rgba(14, 17, 22, .94); border-color: var(--line); }
 h1, h2, h3, .btn, .tool span, .tab { font-family: var(--title); letter-spacing: .02em; }
 .btn { background: var(--panel); color: var(--text); border: 3px solid var(--line); border-radius: 16px;
   box-shadow: inset 7px 0 0 var(--accent); padding: 10px 14px 10px 20px; font-weight: 700; }
@@ -203,3 +201,35 @@ input.ans::placeholder { color: #d8cfbd; }
 #convertPane { position: fixed; inset: 0; z-index: 90; background: #0b0e12; }
 #convertPane[hidden] { display: none; }
 #convertFrame { width: 100%; height: 100%; border: 0; display: block; }
+
+/* page counter sits in the top bar under the file name, never over the page */
+#docBox { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+#docName { flex: none; max-width: 100%; line-height: 1.25; }
+#pageNum { min-width: 0; font-size: 17px; line-height: 1.2; color: var(--accent); white-space: nowrap; }
+#pageInfo .btn.icon { min-width: 30px; padding: 0 6px; border-width: 1px; border-radius: 8px; }
+@media (min-width: 700px) {
+  #docBox { flex-direction: row; align-items: center; gap: 16px; }
+  #docName { flex: 1; min-width: 0; }
+  #pageInfo .btn.icon { min-width: 44px; padding: 8px; }
+}
+
+/* bottom tools: gold arrows show there are more, tap to slide */
+#toolBar { position: relative; flex: none; }
+#tools { scroll-padding-inline: 50px; scrollbar-width: none; }
+#tools::-webkit-scrollbar { display: none; }
+.slide { position: absolute; top: 2px; bottom: 0; z-index: 2; width: 44px; border: 0; padding: 0 0 6px; cursor: pointer;
+  background: var(--accent); color: var(--accent-text); font: 700 34px/1 var(--body); }
+.slide[hidden] { display: none; }
+#toolsLeft { left: 0; border-radius: 0 14px 14px 0; }
+#toolsRight { right: 0; border-radius: 14px 0 0 14px; }
+
+/* menu: groups with headings, two buttons across */
+#menu .sheet-body { padding-top: 0; }
+.menu-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  background: #12161c; padding: 10px 0; }
+.menu-top h2 { margin: 0; }
+#menu h3 { font-size: 18px; margin: 14px 0 6px; }
+.menu-group { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#menu .btn.row { margin: 0; padding: 10px 8px 10px 18px; font-size: 16px; line-height: 1.2; min-height: 54px; }
+#menu .btn.row small { display: block; font: 600 15px/1.2 var(--body); letter-spacing: 0; margin-top: 2px; }
+@media (min-width: 700px) { .menu-group { grid-template-columns: repeat(4, 1fr); } }
