@@ -110,6 +110,30 @@ async def main():
             check('Word list: deeper levels sit further in', X('first item') < X('sub one') < X('deep one'))
             check('Word: indented paragraph stays indented', abs(X('indented quote') - 54 - 72) < 1, X('indented quote'))
 
+            # pictures inside table cells
+            r = await open_file('tablepics.docx')
+            got = await pg.evaluate("""async () => {
+              const { S } = await import('/js/app.js'), { OPS } = await import('/vendor/pdf.min.mjs'), out = [];
+              const mul = (a, b) => [a[0]*b[0]+a[2]*b[1], a[1]*b[0]+a[3]*b[1], a[0]*b[2]+a[2]*b[3], a[1]*b[2]+a[3]*b[3], a[0]*b[4]+a[2]*b[5]+a[4], a[1]*b[4]+a[3]*b[5]+a[5]];
+              for (let i = 1; i <= S.pdf.numPages; i++) {
+                const p = await S.pdf.getPage(i), ops = await p.getOperatorList(), pics = []; let m = [1,0,0,1,0,0]; const st = [];
+                ops.fnArray.forEach((f, k) => { const a = ops.argsArray[k];
+                  if (f === OPS.save) st.push(m); else if (f === OPS.restore) m = st.pop(); else if (f === OPS.transform) m = mul(m, a);
+                  else if (f === OPS.paintImageXObject || f === OPS.paintJpegXObject) pics.push({ x: m[4], y: m[5], w: m[0], h: m[3] }); });
+                out.push({ pics, text: (await p.getTextContent()).items.filter(t => t.str.trim()).map(t => ({ s: t.str, x: t.transform[4], y: t.transform[5] })) });
+              } return out; }""")
+            g1 = got[0]; ty = lambda pg_, s: next(t['y'] for t in pg_['text'] if s in t['s']); body = [i for i in g1['pics'] if i['y'] < 700]
+            near = lambda a, b: abs(a - b) < 1
+            check('Word table: all pictures in the cells are drawn', len(body) == 5, f'{len(body)} of 5')
+            check('Word table: picture sizes and shape kept', any(near(i['w'], 100) and near(i['h'], 50) for i in body) and any(near(i['w'], 50) and near(i['h'], 100) for i in body) and any(near(i['w'], 40) and near(i['h'], 20) for i in body))
+            check('Word table: too-wide picture is shrunk to its cell', any(near(i['w'], 246) and near(i['h'], 123) for i in body), str([round(i['w']) for i in body]))
+            cen = next(i for i in body if near(i['w'], 50)); check('Word table: centered picture is centered in its cell', near(cen['x'] + 25, 306 + 126))
+            cap = next(i for i in body if near(i['w'], 100)); check('Word table: caption and picture keep their order', ty(g1, 'caption above') > cap['y'] + 49 and ty(g1, 'caption below') < cen['y'])
+            check('Word table: table inside a table keeps its text', 'nestedone' in r['text'] and 'nestedtwo' in r['text'])
+            check('Word table: header picture on every page', all(any(near(i['w'], 40) and i['y'] > 700 for i in q['pics']) for q in got))
+            last = got[-1]; big = next((i for i in last['pics'] if near(i['w'], 200)), None)
+            check('Word table: big picture moves to the next page whole', len(got) == 2 and big and big['y'] > 54 and ty(last, 'afterbig') < big['y'], f'{len(got)} pages')
+
             r = await open_file('sample.xlsx')
             check('Excel: sheet names and cells kept', all(s in r['text'] for s in ('Budget', 'Item', 'Cost', 'Paper', '12.5', 'Ink', 'printer')))
             check('Excel: wide sheet split over pages, all 30 columns present', all(f'Column{i}' in r['text'] for i in (1, 15, 30)) and r['pages'] >= 3, f"{r['pages']} pages")

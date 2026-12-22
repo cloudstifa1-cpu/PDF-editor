@@ -183,7 +183,7 @@ async function docxToPdf(bytes) {
   w.top = hf.top; w.bottom = hf.bottom; w.y = w.size[1] - w.top;
   const starts = [0]; let sec = 0;                          // first page of each section
   for (const el of blocks(body)) {
-    if (el.localName === 'tbl') { wordTable(w, el); continue; }
+    if (el.localName === 'tbl') { await wordTable(w, zip, rl, el); continue; }
     await wordPara(w, zip, rl, el);
     const pPr = kid(el, W, 'pPr');
     if (pPr && kid(pPr, W, 'sectPr') && hf.sections[sec + 1]) {
@@ -213,7 +213,7 @@ async function headersFooters(w, zip, rl, body) {
     const keep = [w.page, w.y], back = w.nums.save(); let ink = false;
     w.page = page || new Proxy({}, { get: () => () => { ink = true; } });
     w.y = y; w.hf = fields; w.need = w.newPage = () => {};
-    try { for (const el of blocks(part.root)) { if (el.localName === 'tbl') wordTable(w, el); else await wordPara(w, zip, part.rl, el); } }
+    try { for (const el of blocks(part.root)) { if (el.localName === 'tbl') await wordTable(w, zip, part.rl, el); else await wordPara(w, zip, part.rl, el); } }
     finally { delete w.need; delete w.newPage; w.hf = null; back(); }
     const h = y - w.y; [w.page, w.y] = keep; return ink ? h : 0;
   };
@@ -374,6 +374,24 @@ function drawLine(w, line, x, y, shade) {
 }
 const shift = (align, room) => align === 'center' ? room / 2 : align === 'right' ? room : 0;
 
+/** The pictures in a paragraph, sized to fit maxW × maxH. Each file is stored once, even when used on every page. */
+async function picsOf(w, zip, rl, p, maxW, maxH) {
+  const out = []; w.pics ||= new Map();
+  for (const blip of all(p, A, 'blip')) {
+    let box = blip.parentNode, skip = false;
+    while (box && box !== p && !/^(inline|anchor)$/.test(box.localName)) { if (box.localName === 'Fallback') skip = true; box = box.parentNode; }
+    const id = blip.getAttributeNS(R, 'embed'); if (skip || !id || !rl[id]) continue;
+    const path = resolve('word', rl[id]);
+    if (!w.pics.has(path)) w.pics.set(path, await embedPic(w.doc, zip, path));
+    const img = w.pics.get(path); if (!img) continue;
+    const ext = box && box !== p && [...box.children].find(n => n.localName === 'extent');
+    let iw = (ext && +ext.getAttribute('cx') / EMU) || img.width * 0.75, ih = (ext && +ext.getAttribute('cy') / EMU) || img.height * 0.75;
+    const scale = Math.min(1, maxW / iw, maxH / ih); iw *= scale; ih *= scale;
+    out.push({ img, iw, ih });
+  }
+  return out;
+}
+
 async function wordPara(w, zip, rl, p) {
   const info = paraInfo(w, p), { align, h, look } = info;
   const segs = runsOf(w, p, look);
@@ -382,14 +400,8 @@ async function wordPara(w, zip, rl, p) {
   for (const s of segs) { if (s.pb) { if (!w.hf) parts.push([]); } else parts[parts.length - 1].push(s); }
   while (parts.length > 1 && !parts[0].some(s => s.t.trim())) { parts.shift(); w.newPage(); }   // break before the text
   // pictures in this paragraph
-  let pics = 0;
-  for (const blip of all(p, A, 'blip')) {
-    pics++;
-    const id = blip.getAttributeNS(R, 'embed'); if (!id || !rl[id]) continue;
-    const img = await embedPic(w.doc, zip, resolve('word', rl[id])); if (!img) continue;
-    const extent = p.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing', 'extent')[0];
-    let iw = extent ? +extent.getAttribute('cx') / EMU : img.width * 0.75, ih = extent ? +extent.getAttribute('cy') / EMU : img.height * 0.75;
-    const scale = Math.min(1, w.width / iw, (w.hf ? 110 : w.size[1] - (w.top ?? w.m) - (w.bottom ?? w.m)) / ih); iw *= scale; ih *= scale;
+  const found = await picsOf(w, zip, rl, p, w.width, w.hf ? 110 : w.size[1] - (w.top ?? w.m) - (w.bottom ?? w.m) - 6), pics = all(p, A, 'blip').length;
+  for (const { img, iw, ih } of found) {
     w.need(ih + 6); w.y -= ih;
     w.page.drawImage(img, { x: w.m + shift(align, w.width - iw), y: w.y, width: iw, height: ih }); w.y -= 6;
   }
@@ -422,7 +434,12 @@ function tabLine(w, segs, stops) {
   w.y -= size * 0.35; return true;
 }
 
-function wordTable(w, tbl) {
+/** Paragraphs in a table cell, including those of a table inside the cell. */
+function* cellParas(tc) {
+  for (const n of blocks(tc)) { if (n.localName === 'p') yield n; else for (const tr of kids(n, W, 'tr')) for (const c of kids(tr, W, 'tc')) yield* cellParas(c); }
+}
+
+async function wordTable(w, zip, rl, tbl) {
   const rows = kids(tbl, W, 'tr').map(tr => kids(tr, W, 'tc').map(tc => {
     const pr = kid(tc, W, 'tcPr'), fill = pr && attr(kid(pr, W, 'shd'), W, 'fill');
     return { tc, span: +(pr && attr(kid(pr, W, 'gridSpan'), W, 'val')) || 1, fill: hexOk(fill) && !/^f{6}$/i.test(fill) ? fill : null };
@@ -433,33 +450,38 @@ function wordTable(w, tbl) {
   const cw = ok ? g.map(v => v / total * w.width) : Array(n).fill(w.width / n);
   const tp = kid(tbl, W, 'tblPr'), tb = tp && kid(tp, W, 'tblBorders');
   const lined = !w.hf || /grid/i.test((tp && attr(kid(tp, W, 'tblStyle'), W, 'val')) || '') || (!!tb && [...tb.children].some(b => !/^(nil|none)$/.test(attr(b, W, 'val') || '')));
-  const pad = 3, grey = PDFLib.rgb(0.55, 0.55, 0.55), tall = l => l.size * 1.25;
+  const pad = 3, grey = PDFLib.rgb(0.55, 0.55, 0.55), tall = l => l.pic ? l.pic.ih + 4 : l.size * 1.25;
+  const full = w.size[1] - (w.top ?? w.m) - (w.bottom ?? w.m);
   for (const row of rows) {
     let col = 0;
-    const cells = row.map(c => {
+    const cells = [];
+    for (const c of row) {
       const width = cw.slice(col, col += c.span).reduce((a, b) => a + b, 0), lines = [];
-      for (const p of blocks(c.tc)) {
-        if (p.localName !== 'p') continue;
+      for (const p of cellParas(c.tc)) {
         const info = paraInfo(w, p), segs = runsOf(w, p, info.look).filter(s => !s.pb);
+        const pics = await picsOf(w, zip, rl, p, Math.max(10, width - pad * 2), w.hf ? 110 : full - 30);
+        for (const pic of pics) lines.push({ pic, segs: [], w: pic.iw, x: 0, rx: 0, align: info.align });
+        if (pics.length && !segs.some(s => s.t.trim())) continue;
         const at = startOf(w, info, segs.length ? segs : [{ ...info.look, t: '' }], Math.max(10, width - pad * 2)), room = Math.max(10, width - pad * 2 - at.left - at.right);
         for (const ln of richLines(w, at.segs, room, at.hang)) lines.push({ ...ln, x: ln.x + at.left, rx: at.right, align: info.align });
       }
-      return { width, lines, fill: c.fill };
-    });
+      cells.push({ width, lines, fill: c.fill });
+    }
     const high = c => c.lines.reduce((a, l) => a + tall(l), 0) + pad * 2;
-    const left = () => w.hf ? Infinity : w.y - (w.bottom ?? w.m), full = w.size[1] - (w.top ?? w.m) - (w.bottom ?? w.m);
+    const left = () => w.hf ? Infinity : w.y - (w.bottom ?? w.m);
     let more = true;
     if (Math.max(0, ...cells.map(high)) > left() && (Math.max(0, ...cells.map(high)) <= full || left() < 60)) w.newPage();
     while (more) {                                         // a row taller than a page carries on to the next one
       const space = left() - pad * 2;
       const now = cells.map(c => { let h = 0, k = 0; while (k < c.lines.length && (h + tall(c.lines[k]) <= space || (!k && space > full - 20))) h += tall(c.lines[k++]); return c.lines.splice(0, k); });
+      if (cells.some(c => c.lines.length) && !now.some(l => l.length)) { w.newPage(); continue; }   // nothing fits here
       const h = Math.max(...now.map(ls => ls.reduce((a, l) => a + tall(l), 0)), 0) + pad * 2;
       let x = w.m;
       cells.forEach((c, i) => {
         if (c.fill) w.page.drawRectangle({ x, y: w.y - h, width: c.width, height: h, color: rgbHex(c.fill) });
         if (lined) w.page.drawRectangle({ x, y: w.y - h, width: c.width, height: h, borderColor: grey, borderWidth: 0.6 });
         let y = w.y - pad;
-        for (const ln of now[i]) { drawLine(w, ln, x + pad + ln.x + shift(ln.align, c.width - pad * 2 - ln.x - ln.rx - ln.w), y - ln.size + 1, c.fill); y -= tall(ln); }
+        for (const ln of now[i]) { if (ln.pic) w.page.drawImage(ln.pic.img, { x: x + pad + shift(ln.align, c.width - pad * 2 - ln.w), y: y - ln.pic.ih, width: ln.pic.iw, height: ln.pic.ih }); else drawLine(w, ln, x + pad + ln.x + shift(ln.align, c.width - pad * 2 - ln.x - ln.rx - ln.w), y - ln.size + 1, c.fill); y -= tall(ln); }
         x += c.width;
       });
       w.y -= h; more = cells.some(c => c.lines.length); if (more) w.newPage();

@@ -33,11 +33,11 @@ Run `python3 .github/basic_checks.py` before pushing.
 - Look: EverLife theme (dark + cerulean blue `#3fb0e0`, was gold until Dec 22; highlighter/pen inks and note pins stay yellow, Cinzel/EB Garamond in `fonts/`, hub-style buttons), test `tests/test_theme.py`. Keep text bright (tests check 7:1).
 - Lock & locked documents: `js/vault.js` (random doc key wrapped by PIN and by 3 security answers; locked copies saved to Downloads as `.pdflock`, magic `EVLOCK2`), test `tests/test_vault.py`. Raven wants files in Downloads, not kept inside the app.
 - Interface tidy (Dec 22, v4.1.0): ⋮ menu grouped (File/Edit/Pages/Convert/Lock, two across), page counter in the top bar under the file name (`#docBox`), blue arrows on the tool bar (`toolArrows` in `js/app.js`), test `tests/test_interface.py`. New menu items go in the matching `.menu-group`.
-- Word import v4.2.0: every run keeps its own style (`runsOf`/`richLines`/`drawLine`), styles.xml, headers/footers per section with page numbers (`headersFooters`), in `js/office.js`; fixture `rich.docx`. v4.3.0: real list numbers and indents (`wordNumbers`, `startOf`), fixture `lists.docx`.
+- Word import v4.2.0: every run keeps its own style (`runsOf`/`richLines`/`drawLine`), styles.xml, headers/footers per section with page numbers (`headersFooters`), in `js/office.js`; fixture `rich.docx`. v4.3.0: real list numbers and indents (`wordNumbers`, `startOf`), fixture `lists.docx`. v4.4.0: pictures in table cells (`picsOf`, `cellParas`), fixture `tablepics.docx`.
 - One Open button (top bar). Tool hints only on long press.
 - Signing: release APKs use the PRIVATE EverLife key (`everlife-pdf-editor.p12`, alias `everlife-pdf-editor`, cert SHA-256 E4:23:37:7C…BA:72). Never in the repo. Env: PDF_KEYSTORE, PDF_KEYSTORE_PASSWORD; CI secret PDF_KEYSTORE_B64. Raven keeps the backup. From v4.0 on; phones with 3.x must uninstall once. Old sideload key = debug only.
 - GitHub Actions blocked by a GitHub billing problem (Dec 2026): build the APK locally with `gradle --init-script` pointing at Google's Maven Central mirror (`maven-central.storage-download.googleapis.com/maven2`) + `google()`.
 
 ## Next
-- Pick from GAPS.md. Top item: pictures inside Word table cells (`wordTable` in `js/office.js`).
+- Pick from GAPS.md. Top item: use the Word file's own page size and margins (now always Letter, `docxToPdf` in `js/office.js`).
 - Never search inside `vendor/` (OCR + PDF libraries, several MB each). Use `grep --exclude-dir=vendor`.

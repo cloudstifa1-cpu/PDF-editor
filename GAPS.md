@@ -6,7 +6,8 @@ What's missing compared with the best apps, and which app has it. Pick next step
 |---|---|
 | Exact layout when turning Word/Excel/PowerPoint into PDF (real fonts, page size and margins, text boxes, table styles, themes, charts, SmartArt) | Adobe Acrobat (Create PDF), Microsoft Office "Save as PDF" |
 | Non-Western letters (e.g. Chinese, Arabic, Greek) in converted files | Adobe Acrobat, Google Docs |
-| Pictures inside Word table cells | Adobe Acrobat, Google Docs |
+| Word table inside a table keeps its own grid (now its text shows as plain lines) | Adobe Acrobat, Google Docs |
+| Word list numbers spelled out as words ("Article One" shows "Article 1") | Adobe Acrobat, Microsoft Word |
 | Old .doc and .ppt files | Adobe Acrobat, WPS Office |
 | Real redaction (words truly removed, not covered) | Adobe Acrobat Pro, PDF Expert |
 | Edit a PDF's own text in place, reflowing the paragraph | Adobe Acrobat Pro, PDF Expert |
