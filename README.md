@@ -44,13 +44,13 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 ## Build 4 — Open Word, Excel and PowerPoint (done)
 - 📂 Open now lists .docx, .xlsx, .xls, .csv and .pptx files as well as PDFs, like Adobe's app. Picking one turns it into a PDF on the device, then it opens like any PDF (mark up, sign, save, share).
 - Android app: "Open with" and "Share" also accept Word, Excel and PowerPoint files.
-- Word: headings, paragraphs, each word keeps its own bold/italic/underline/strike/color/size/highlight, headers and footers with page numbers, bullets, tables, pictures (PNG/JPG), page breaks.
+- Word: headings, paragraphs, each word keeps its own bold/italic/underline/strike/color/size/highlight, headers and footers with page numbers, bullets, numbered lists (1. a) i. 1.1), indents, tables, pictures (PNG/JPG), page breaks.
 - Excel / CSV: every sheet, with a grid and header row; wide sheets split across pages by column, header repeated.
 - PowerPoint: one landscape page per slide, with text boxes and pictures in their places.
 
 ### Known limits
 - Layout is close, not exact: one font (Helvetica), so special letters outside Western European ones show as "?".
-- Not drawn yet: floating text boxes, Word numbered lists (shown as bullets), slide backgrounds/themes, charts, SmartArt, EMF/SVG pictures. Old .doc and .ppt files aren't supported. See GAPS.md.
+- Not drawn yet: floating text boxes, slide backgrounds/themes, charts, SmartArt, EMF/SVG pictures. Old .doc and .ppt files aren't supported. See GAPS.md.
 
 ## Build 5 — Convert files (DocFlip built in) (done)
 - 🔁 **Convert files** on the home screen and in the menu opens the full DocFlip converter inside the app (`convert.html`). It opens on top of the editor (no page change), so an open PDF stays open; ✕ Close returns to it. Works offline — its libraries are in `vendor/docflip/`.

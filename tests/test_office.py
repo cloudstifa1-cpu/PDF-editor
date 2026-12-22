@@ -87,6 +87,29 @@ async def main():
                 import base64; b64 = await pg.evaluate("async () => { const { S } = await import('/js/app.js'); const b = new Uint8Array(await S.pdf.getData()); let s = ''; for (const c of b) s += String.fromCharCode(c); return btoa(s); }")
                 open(os.environ['SHOTS'] + '/rich.pdf', 'wb').write(base64.b64decode(b64))
 
+            # real list numbers
+            r = await open_file('lists.docx')
+            rows = await pg.evaluate("""async () => {
+              const { S } = await import('/js/app.js'), out = [];
+              for (let i = 1; i <= S.pdf.numPages; i++) { const m = new Map();
+                for (const t of (await (await S.pdf.getPage(i)).getTextContent()).items) if (t.str.trim()) { const y = Math.round(t.transform[5]); m.set(y, [...(m.get(y) || []), { s: t.str, x: t.transform[4] }]); }
+                out.push(...m.values()); } return out; }""")
+            def label(text):
+                for row in rows:
+                    for i, t in enumerate(row):
+                        if t['s'].strip().startswith(text): return ''.join(x['s'] for x in row[:i]).strip()
+                return 'MISSING'
+            for text, want in (('first item', '1.'), ('second item', '2.'), ('sub one', 'a)'), ('sub two', 'b)'), ('deep one', '(i)'), ('deep two', '(ii)'), ('sub three', 'c)'),
+                               ('third item', '3.'), ('sub again', 'a)'), ('fourth item', '4.'), ('starts at five', '5.'), ('then six', '6.'), ('back to one', '1.'),
+                               ('Terms', 'ARTICLE I'), ('legal a', '1.1'), ('legal b', '1.2'), ('legal deep', '1.2.1'), ('Payment', 'ARTICLE II'), ('legal c', '2.1'),
+                               ('dot item', '•'), ('circle item', 'o'), ('style number one', '1.'), ('style number two', '2.'), ('list paragraph no mark', ''), ('turned off', ''), ('cell item one', '2.'), ('cell item two', '3.')):
+                check(f'Word list: "{text}" is numbered {want or "(nothing)"}', label(text) == want, label(text))
+            X = lambda text: next(t['x'] for row in rows for t in row if t['s'].strip().startswith(text))
+            second = next(row for i, row in enumerate(rows) if i and rows[i - 1][-1]['s'].startswith('first item'))
+            check('Word list: second line lines up under the text', abs(second[0]['x'] - X('first item')) < 1)
+            check('Word list: deeper levels sit further in', X('first item') < X('sub one') < X('deep one'))
+            check('Word: indented paragraph stays indented', abs(X('indented quote') - 54 - 72) < 1, X('indented quote'))
+
             r = await open_file('sample.xlsx')
             check('Excel: sheet names and cells kept', all(s in r['text'] for s in ('Budget', 'Item', 'Cost', 'Paper', '12.5', 'Ink', 'printer')))
             check('Excel: wide sheet split over pages, all 30 columns present', all(f'Column{i}' in r['text'] for i in (1, 15, 30)) and r['pages'] >= 3, f"{r['pages']} pages")

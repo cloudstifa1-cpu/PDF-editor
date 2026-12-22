@@ -5,7 +5,6 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | Missing | Which app has it |
 |---|---|
 | Exact layout when turning Word/Excel/PowerPoint into PDF (real fonts, page size and margins, text boxes, table styles, themes, charts, SmartArt) | Adobe Acrobat (Create PDF), Microsoft Office "Save as PDF" |
-| Numbered lists in Word files (1, 2, 3 and a, b, c show as bullets now) | Adobe Acrobat, Google Docs |
 | Non-Western letters (e.g. Chinese, Arabic, Greek) in converted files | Adobe Acrobat, Google Docs |
 | Pictures inside Word table cells | Adobe Acrobat, Google Docs |
 | Old .doc and .ppt files | Adobe Acrobat, WPS Office |

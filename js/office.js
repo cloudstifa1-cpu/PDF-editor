@@ -78,6 +78,69 @@ function rprOf(rPr) {
 }
 const tabsOf = pPr => { const t = pPr && kid(pPr, W, 'tabs'); return t ? kids(t, W, 'tab').map(x => attr(x, W, 'val')).filter(v => v !== 'clear') : null; };
 
+const numPrOf = pPr => { const n = pPr && kid(pPr, W, 'numPr'); if (!n) return null; const id = attr(kid(n, W, 'numId'), W, 'val'), l = attr(kid(n, W, 'ilvl'), W, 'val'); return { id, lvl: l === null ? null : +l }; };
+/** Indents in points. first is negative for a hanging indent. */
+function indOf(pPr) {
+  const e = pPr && kid(pPr, W, 'ind'), o = {}; if (!e) return o;
+  const v = n => { const x = attr(e, W, n); return x === null || isNaN(+x) ? null : +x / 20; };
+  const left = v('left') ?? v('start'), right = v('right') ?? v('end'), hang = v('hanging'), first = v('firstLine');
+  if (left !== null) o.left = left; if (right !== null) o.right = right;
+  if (hang !== null) o.first = -hang; else if (first !== null) o.first = first;
+  return o;
+}
+
+const roman = n => { let o = ''; for (const [v, t] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) while (n >= v) { o += t; n -= v; } return o; };
+const letters = n => n < 1 ? '' : String.fromCharCode(97 + (n - 1) % 26).repeat(Math.floor((n - 1) / 26) + 1);   // …y, z, aa, bb like Word
+function numText(n, fmt) {
+  switch (fmt) {
+    case 'lowerLetter': return letters(n);
+    case 'upperLetter': return letters(n).toUpperCase();
+    case 'lowerRoman': return roman(n);
+    case 'upperRoman': return roman(n).toUpperCase();
+    case 'decimalZero': return String(n).padStart(2, '0');
+    case 'ordinal': return n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+    case 'none': return '';
+    default: return String(n);
+  }
+}
+
+/** Reads numbering.xml → next(id, level) counts one item and gives its label ("1.", "b)", "2.1", "•"). */
+async function wordNumbers(zip, st) {
+  const f = zip.file('word/numbering.xml'), abs = {}, nums = {}, count = {}, used = new Set();
+  const level = e => ({ start: +(attr(kid(e, W, 'start'), W, 'val') ?? 1), fmt: attr(kid(e, W, 'numFmt'), W, 'val') || 'decimal', text: attr(kid(e, W, 'lvlText'), W, 'val') ?? '',
+    restart: attr(kid(e, W, 'lvlRestart'), W, 'val'), legal: on(kid(e, W, 'isLgl')) === true, style: attr(kid(e, W, 'pStyle'), W, 'val'), r: rprOf(kid(e, W, 'rPr')), ind: indOf(kid(e, W, 'pPr')) });
+  const levels = e => Object.fromEntries(kids(e, W, 'lvl').map(l => [+attr(l, W, 'ilvl'), level(l)]));
+  if (f) {
+    const root = xml(await f.async('string')).documentElement;
+    for (const a of kids(root, W, 'abstractNum')) abs[attr(a, W, 'abstractNumId')] = { lv: levels(a), link: attr(kid(a, W, 'numStyleLink'), W, 'val') };
+    for (const n of kids(root, W, 'num')) {
+      const over = kids(n, W, 'lvlOverride'), start = {}, lv = {};
+      for (const o of over) { const l = +attr(o, W, 'ilvl'), so = attr(kid(o, W, 'startOverride'), W, 'val'), own = kid(o, W, 'lvl'); if (so !== null) start[l] = +so; if (own) lv[l] = level(own); }
+      nums[attr(n, W, 'numId')] = { abs: attr(kid(n, W, 'abstractNumId'), W, 'val'), start, lv };
+    }
+  }
+  const find = (id, depth = 0) => {                        // the list's levels, following a linked list style
+    const n = nums[id], a = n && abs[n.abs]; if (!a) return null;
+    if (a.link && !Object.keys(a.lv).length && depth < 5) { const to = st.get(a.link).num?.id; const got = to && find(to, depth + 1); if (got) return { ...got, id, start: n.start }; }
+    return { id, key: n.abs, lv: { ...a.lv, ...n.lv }, start: n.start };
+  };
+  const next = (id, l) => {
+    const n = find(id), L = n?.lv[l]; if (!L) return null;
+    const c = count[n.key] ||= {};
+    if (!used.has(id)) { used.add(id); for (const [k, v] of Object.entries(n.start)) { c[k] = v - 1; } }
+    c[l] = c[l] === undefined ? L.start : c[l] + 1;
+    for (let k = 0; k < l; k++) if (c[k] === undefined || (n.start[k] !== undefined && c[k] < n.start[k])) c[k] = n.lv[k]?.start ?? 1;
+    for (const k of Object.keys(c)) if (+k > l) { const rs = n.lv[k]?.restart; if (rs == null || (rs !== '0' && l < +rs)) { if (n.start[k] !== undefined) c[k] = n.start[k] - 1; else delete c[k]; } }
+    let t;
+    if (L.fmt === 'bullet') t = /^[o\-–—»>*]$/.test(L.text) ? L.text : L.text ? '•' : '';
+    else t = L.text.replace(/%(\d)/g, (_, d) => numText(c[d - 1] ?? 1, L.legal && +d - 1 !== l ? 'decimal' : n.lv[d - 1]?.fmt));
+    return { t, r: L.r, ind: L.ind };
+  };
+  const levelFor = (id, styleId) => { const n = find(id); if (!n) return 0; const k = Object.keys(n.lv).find(k => n.lv[k].style === styleId); return k ? +k : 0; };
+  const save = () => { const c = structuredClone(count), u = [...used]; return () => { for (const k of Object.keys(count)) delete count[k]; Object.assign(count, c); used.clear(); u.forEach(x => used.add(x)); }; };
+  return { next, levelFor, save };
+}
+
 /** Reads styles.xml → get(id) gives a style's settings with everything it is based on. */
 async function wordStyles(zip) {
   const f = zip.file('word/styles.xml'), map = {}, done = {}; let base = {}, def = null;
@@ -87,14 +150,14 @@ async function wordStyles(zip) {
     for (const s of kids(root, W, 'style')) {
       const id = attr(s, W, 'styleId'), pPr = kid(s, W, 'pPr'); map[id] = s;
       if (attr(s, W, 'type') === 'paragraph' && /^(1|true)$/.test(attr(s, W, 'default') || '')) def = id;
-      done[id] = null; map[id] = { r: rprOf(kid(s, W, 'rPr')), jc: pPr && attr(kid(pPr, W, 'jc'), W, 'val'), tabs: tabsOf(pPr), up: attr(kid(s, W, 'basedOn'), W, 'val'), name: attr(kid(s, W, 'name'), W, 'val') || '' };
+      done[id] = null; map[id] = { r: rprOf(kid(s, W, 'rPr')), num: numPrOf(pPr), ind: indOf(pPr), jc: pPr && attr(kid(pPr, W, 'jc'), W, 'val'), tabs: tabsOf(pPr), up: attr(kid(s, W, 'basedOn'), W, 'val'), name: attr(kid(s, W, 'name'), W, 'val') || '' };
     }
   }
   const get = (id, depth = 0) => {
     if (!id || !map[id] || depth > 12) return { r: {}, name: '' };
     if (done[id]) return done[id];
     const s = map[id], up = get(s.up, depth + 1);
-    return (done[id] = { r: { ...up.r, ...s.r }, jc: s.jc || up.jc, tabs: s.tabs || up.tabs, name: s.name, found: true });
+    return (done[id] = { r: { ...up.r, ...s.r }, jc: s.jc || up.jc, tabs: s.tabs || up.tabs, num: s.num || up.num, ind: { ...up.ind, ...s.ind }, numHere: s.num ? id : up.numHere, name: s.name, found: true });
   };
   return { base, def, get };
 }
@@ -114,7 +177,7 @@ async function docxToPdf(bytes) {
   if (!main) throw new Error('This is not a Word .docx file');
   const dom = xml(await main.async('string')), rl = await rels(zip, 'word/_rels/document.xml.rels');
   const w = await Writer.create([612, 792], 54);
-  w.st = await wordStyles(zip);
+  w.st = await wordStyles(zip); w.nums = await wordNumbers(zip, w.st);
   const body = dom.getElementsByTagNameNS(W, 'body')[0];
   const hf = await headersFooters(w, zip, rl, body);
   w.top = hf.top; w.bottom = hf.bottom; w.y = w.size[1] - w.top;
@@ -147,11 +210,11 @@ async function headersFooters(w, zip, rl, body) {
     prev = refs;
   }
   const render = async (part, page, y, fields) => {        // borrows the normal paragraph/table drawing
-    const keep = [w.page, w.y]; let ink = false;
+    const keep = [w.page, w.y], back = w.nums.save(); let ink = false;
     w.page = page || new Proxy({}, { get: () => () => { ink = true; } });
     w.y = y; w.hf = fields; w.need = w.newPage = () => {};
     try { for (const el of blocks(part.root)) { if (el.localName === 'tbl') wordTable(w, el); else await wordPara(w, zip, part.rl, el); } }
-    finally { delete w.need; delete w.newPage; w.hf = null; }
+    finally { delete w.need; delete w.newPage; w.hf = null; back(); }
     const h = y - w.y; [w.page, w.y] = keep; return ink ? h : 0;
   };
   let top = w.m, bottom = w.m;
@@ -183,14 +246,19 @@ function paraInfo(w, p) {
   const id = attr(kid(pPr || p, W, 'pStyle'), W, 'val') || '', st = w.st.get(id || w.st.def);
   const style = id.toLowerCase();
   const jc = attr(kid(pPr || p, W, 'jc'), W, 'val') || st.jc;
-  const num = pPr && kid(pPr, W, 'numPr');
-  const list = !!num || /list|bullet/.test(style);
+  const own = numPrOf(pPr), num = own?.id != null ? own : st.num ? { id: st.num.id, lvl: own?.lvl ?? st.num.lvl ?? w.nums.levelFor(st.num.id, st.numHere) } : own;
+  const item = num?.id != null && num.id !== '0' ? w.nums.next(num.id, num.lvl || 0) : null;
+  const plain = !item && ((num && num.id !== '0') || (!num && !st.found && /list|bullet/.test(style)));   // list we can't look up: use a dot
+  const ind = item ? (own?.id != null ? { ...st.ind, ...item.ind, ...indOf(pPr) } : { ...item.ind, ...st.ind, ...indOf(pPr) })
+    : plain ? { left: 25 + (num?.lvl || 0) * 18, first: -11 } : { ...st.ind, ...indOf(pPr) };
   const align = jc === 'center' ? 'center' : (jc === 'right' || jc === 'end') ? 'right' : 'left';
   const h = /^(title)$/.test(style) ? 24 : /heading1|^1$/.test(style) ? 18 : /heading2/.test(style) ? 15 : /heading[3-9]|subtitle/.test(style) ? 13 : 0;
   const look = { size: 11, ...w.st.base, ...st.r };
   if (h && !st.r.size) look.size = h;                      // heading with no size of its own
   if (h && st.r.b === undefined && !st.r.size) look.b = true;
-  return { align, list, level: +(num && attr(kid(num, W, 'ilvl'), W, 'val')) || 0, h, look, tabs: tabsOf(pPr) || st.tabs, before: on(pPr && kid(pPr, W, 'pageBreakBefore')) === true };
+  const mark = item?.t || (plain ? '•' : '');
+  const label = mark ? { ...look, ...rprOf(pPr && kid(pPr, W, 'rPr')), ...(item?.r || {}), u: false, s: false, va: 0, bg: null, hide: false, t: mark } : null;
+  return { align, label, ind, h, look, tabs: tabsOf(pPr) || st.tabs, before: on(pPr && kid(pPr, W, 'pageBreakBefore')) === true };
 }
 
 /** Every piece of text in a paragraph with its own look. {pb:true} marks a page break, {tab:true} a tab. */
@@ -237,12 +305,24 @@ function textW(w, font, t, size) {
   return sum * size;
 }
 
+/** Where a paragraph starts: list number or first-line indent, then the text. Gives {left, hang, right, segs}. */
+function startOf(w, info, segs, maxW) {
+  const cap = maxW * 0.6, L = Math.max(0, Math.min(info.ind.left || 0, cap)), right = Math.max(0, Math.min(info.ind.right || 0, maxW * 0.3));
+  const first = Math.max(-L, Math.min(info.ind.first || 0, cap)), left = L + Math.min(0, first), hang = L - left;
+  if (info.label) {
+    const f = fontOf(w, info.label), t = safeText(f, info.label.caps ? info.label.t.toUpperCase() : info.label.t, w.cache), need = textW(w, f, t, drawSize(info.label)) + 5;
+    const at = Math.max(0, first);
+    return { left: left + at, right, hang: at ? -at : hang || 0, segs: [{ ...info.label, t, label: true, min: Math.max(hang, need) }, ...segs] };
+  }
+  return { left, right, hang, segs: first > 0 ? [{ ...info.look, u: false, s: false, bg: null, t: '', label: true, min: first }, ...segs] : segs };
+}
+
 /** Splits styled text into lines that fit. A word can change style halfway without being broken apart. */
 function richLines(w, segs, maxW, hang = 0) {
   const lines = []; let line = [], x = 0, word = [], ww = 0;
   const lineSize = l => Math.max(0, ...l.map(s => Math.max(5, Math.min(s.size || 11, 72))));
   const endLine = last => {
-    while (line.length && !line[line.length - 1].t.trim()) line.pop();
+    while (line.length && !line[line.length - 1].t.trim() && !line[line.length - 1].label) line.pop();
     const out = [];                                        // join neighbours with the same look, so text stays searchable
     for (const s of line) { const q = out[out.length - 1]; if (q && q.k === s.k) { q.t += s.t; q.w += s.w; } else out.push({ ...s }); }
     lines.push({ segs: out, w: out.reduce((a, s) => a + s.w, 0), size: lineSize(line) || last?.size || 11, x: lines.length ? hang : 0 });
@@ -251,7 +331,7 @@ function richLines(w, segs, maxW, hang = 0) {
   const room = () => maxW - (lines.length ? hang : 0);
   const endWord = () => {
     if (!word.length) return;
-    if (x + ww > room() && line.some(s => s.t.trim())) endLine();
+    if (x + ww > room() && line.some(s => s.t.trim() && !s.label)) endLine();
     if (x + ww > room()) {                                 // one very long word: cut it
       for (const s of word) for (const ch of s.t) {
         const c = textW(w, s.f, ch, drawSize(s));
@@ -262,6 +342,7 @@ function richLines(w, segs, maxW, hang = 0) {
     word = []; ww = 0;
   };
   for (const s of segs) {
+    if (s.label) { const f = fontOf(w, s); line.push({ ...s, f, k: 'label', w: s.min }); x += s.min; continue; }
     const f = fontOf(w, s), k = [s.b, s.i, s.u, s.s, s.size, s.color, s.bg, s.va].join('|');
     for (const piece of s.t.split(/(\n| +)/)) {
       if (!piece) continue;
@@ -279,6 +360,7 @@ function richLines(w, segs, maxW, hang = 0) {
 function drawLine(w, line, x, y, shade) {
   const ink = PDFLib.rgb(0, 0, 0);
   for (const s of line.segs) {
+    if (!s.t) { x += s.w; continue; }
     const size = drawSize(s), by = y + (s.va > 0 ? s.size * 0.33 : s.va < 0 ? -s.size * 0.12 : 0);
     const back = s.bg || shade;
     const color = hexOk(s.color) && !(light(s.color) && !(back && !light(back))) ? rgbHex(s.color) : back && !light(back) ? PDFLib.rgb(1, 1, 1) : ink;   // never pale text on white
@@ -293,7 +375,7 @@ function drawLine(w, line, x, y, shade) {
 const shift = (align, room) => align === 'center' ? room / 2 : align === 'right' ? room : 0;
 
 async function wordPara(w, zip, rl, p) {
-  const info = paraInfo(w, p), { align, list, level, h, look } = info;
+  const info = paraInfo(w, p), { align, h, look } = info;
   const segs = runsOf(w, p, look);
   if (info.before && !w.hf) w.newPage();
   const parts = [[]];
@@ -313,15 +395,13 @@ async function wordPara(w, zip, rl, p) {
   }
   for (const [n, part] of parts.entries()) {
     if (n) w.newPage();
-    if (!part.some(s => s.t.trim())) { if (!pics && parts.length === 1) w.gap(8); continue; }
+    if (!part.some(s => s.t.trim()) && !(info.label && !n && !pics)) { if (!pics && parts.length === 1) w.gap(8); continue; }
     if (h) w.gap(4);
     if (w.hf && part.some(s => s.tab) && tabLine(w, part, info.tabs)) continue;
-    const indent = list ? 14 + level * 18 : 0;
-    if (list && !n) part.unshift({ ...look, b: false, i: false, u: false, s: false, bg: null, t: '•  ' });
-    const hang = list ? textW(w, w.f.reg, '•  ', drawSize(look)) : 0;
-    for (const ln of richLines(w, part, w.width - indent, hang)) {
+    const at = startOf(w, n ? { ...info, label: null, ind: { left: info.ind.left, right: info.ind.right } } : info, part, w.width), room = w.width - at.left - at.right;
+    for (const ln of richLines(w, at.segs, room, at.hang)) {
       w.need(ln.size * 1.35); w.y -= ln.size;
-      drawLine(w, ln, w.m + indent + ln.x + shift(align, w.width - indent - ln.x - ln.w), w.y);
+      drawLine(w, ln, w.m + at.left + ln.x + shift(align, room - ln.x - ln.w), w.y);
       w.y -= ln.size * 0.35;
     }
     w.y -= w.hf ? 0 : h ? 8 : 6;
@@ -361,8 +441,8 @@ function wordTable(w, tbl) {
       for (const p of blocks(c.tc)) {
         if (p.localName !== 'p') continue;
         const info = paraInfo(w, p), segs = runsOf(w, p, info.look).filter(s => !s.pb);
-        if (info.list && segs.length) segs.unshift({ ...info.look, t: '•  ' });
-        for (const ln of richLines(w, segs.length ? segs : [{ ...info.look, t: '' }], Math.max(10, width - pad * 2))) lines.push({ ...ln, align: info.align });
+        const at = startOf(w, info, segs.length ? segs : [{ ...info.look, t: '' }], Math.max(10, width - pad * 2)), room = Math.max(10, width - pad * 2 - at.left - at.right);
+        for (const ln of richLines(w, at.segs, room, at.hang)) lines.push({ ...ln, x: ln.x + at.left, rx: at.right, align: info.align });
       }
       return { width, lines, fill: c.fill };
     });
@@ -379,7 +459,7 @@ function wordTable(w, tbl) {
         if (c.fill) w.page.drawRectangle({ x, y: w.y - h, width: c.width, height: h, color: rgbHex(c.fill) });
         if (lined) w.page.drawRectangle({ x, y: w.y - h, width: c.width, height: h, borderColor: grey, borderWidth: 0.6 });
         let y = w.y - pad;
-        for (const ln of now[i]) { drawLine(w, ln, x + pad + shift(ln.align, c.width - pad * 2 - ln.w), y - ln.size + 1, c.fill); y -= tall(ln); }
+        for (const ln of now[i]) { drawLine(w, ln, x + pad + ln.x + shift(ln.align, c.width - pad * 2 - ln.x - ln.rx - ln.w), y - ln.size + 1, c.fill); y -= tall(ln); }
         x += c.width;
       });
       w.y -= h; more = cells.some(c => c.lines.length); if (more) w.newPage();
