@@ -85,3 +85,8 @@ Any static web server: `python3 -m http.server` then open http://localhost:8000.
 
 ## Libraries (bundled in `vendor/`)
 pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR), docx, SheetJS, PptxGenJS, JSZip (exports). Export libraries load only when used.
+
+## Build 6 — Black out, compare, scans (done)
+- Black out: words under a black box are really removed from the saved file.
+- Compare two PDFs: list of words added and taken out, plus a side-by-side report.
+- Export to Word or Excel reads scanned pages by itself.

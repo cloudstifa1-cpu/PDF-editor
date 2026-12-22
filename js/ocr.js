@@ -13,17 +13,19 @@ function loadTesseract() {
   });
 }
 
-async function ocrPage(num, onProgress) {
+const ocrPage = (num, onProgress) => readScan(S.pages[num - 1].page, onProgress);
+
+/** Reads one page picture. Gives {text, words, paras} — paras are {text, size} like normal PDF text. */
+export async function readScan(page, onProgress) {
   await loadTesseract();
-  const P = S.pages[num - 1];
   // ~1700px wide is sharp enough for print text but light on memory
-  const scale = Math.min(3, 1700 / P.w);
-  const vp = P.page.getViewport({ scale });
+  const scale = Math.min(3, 1700 / page.getViewport({ scale: 1 }).width);
+  const vp = page.getViewport({ scale });
   const c = document.createElement('canvas');
   c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-  await P.page.render({ canvasContext: ctx, viewport: vp }).promise;
+  await page.render({ canvasContext: ctx, viewport: vp }).promise;
 
   const worker = await Tesseract.createWorker('eng', 1, {
     workerPath: base + 'worker.min.js', corePath: base + 'core', langPath: base + 'lang',
@@ -37,7 +39,13 @@ async function ocrPage(num, onProgress) {
       x: w.bbox.x0 / scale, y: w.bbox.y0 / scale,
       w: (w.bbox.x1 - w.bbox.x0) / scale, h: (w.bbox.y1 - w.bbox.y0) / scale,
     }));
-    return { text: data.text || '', words };
+    const good = l => (l.words || []).filter(w => w.confidence > 30 && w.text.trim());
+    const paras = (data.paragraphs || []).map(p => {
+      const lines = (p.lines || []).filter(l => good(l).length), hs = lines.map(l => (l.bbox.y1 - l.bbox.y0) / scale * 0.8).sort((a, b) => a - b);
+      const text = lines.map(l => good(l).map(w => w.text).join(' ')).reduce((a, t) => a.endsWith('-') ? a.slice(0, -1) + t : a ? a + ' ' + t : t, '');
+      return { text, size: hs[Math.floor(hs.length / 2)] || 11 };
+    }).filter(p => p.text);
+    return { text: data.text || '', words, paras };
   } finally {
     await worker.terminate();
     c.width = 0;

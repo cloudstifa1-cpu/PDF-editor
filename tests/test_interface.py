@@ -3,7 +3,7 @@ import os, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PORT = 8797
 SHOTS = os.environ.get('SHOTS')
-ACTS = 'ai save share reader forms ocr organize combine convert layout stamps pdfimages templates compress protect vault create convertfiles closepdf close'.split()
+ACTS = 'ai compare save share reader forms ocr organize combine convert layout stamps pdfimages templates compress protect vault create convertfiles closepdf close'.split()
 fails = []
 def check(n, ok, info=''):
     print(('PASS ' if ok else 'FAIL ') + n, info)
@@ -33,11 +33,11 @@ try:
                 for _ in range(6):
                     if not g.is_visible('#toolsRight'): break
                     g.click('#toolsRight'); g.wait_for_timeout(700)
-                e = g.locator('.tool[data-tool="whiteout"]').bounding_box()
+                e = g.locator('.tool[data-tool="redact"]').bounding_box()
                 check(f'{name}: arrow slides to the last tool, then goes away', not g.is_visible('#toolsRight') and g.is_visible('#toolsLeft') and e['x'] + e['width'] <= opts['viewport']['width'])
                 if SHOTS: g.screenshot(path=f'{SHOTS}/{name}-end.png')
-                g.click('.tool[data-tool="whiteout"]')
-                check(f'{name}: last tool can be picked', 'active' in g.get_attribute('.tool[data-tool="whiteout"]', 'class'))
+                g.click('.tool[data-tool="redact"]')
+                check(f'{name}: last tool can be picked', 'active' in g.get_attribute('.tool[data-tool="redact"]', 'class'))
                 g.click('.tool[data-tool="select"]')
                 check(f'{name}: earlier tool can still be picked', 'active' in g.get_attribute('.tool[data-tool="select"]', 'class'))
             g.click('#btnMenu')

@@ -1,5 +1,6 @@
 // AI Assistant: ask about the open PDF, summarize it, and write new content.
 // Uses the person's own Gemini or Claude key, stored only on this device.
+import { openItems, openWords } from './redact.js';
 import { S, addAnnots } from './app.js';
 import { paragraphs } from './reader.js';
 import { pageImage } from './convert.js';
@@ -158,8 +159,8 @@ async function docParts() {
   let chars = 0, pics = 0, cut = 0;
   for (const P of S.pages) {
     busy(`Reading page ${P.num} of ${S.pages.length}…`);
-    let t = paragraphs((P.text || await P.page.getTextContent()).items).map(x => x.text).join('\n');
-    if (!t && S.ocr[P.num]) t = S.ocr[P.num].map(w => w.text).join(' ');
+    let t = paragraphs(openItems(P, (P.text || await P.page.getTextContent()).items)).map(x => x.text).join('\n');
+    if (!t && S.ocr[P.num]) t = openWords(P.num, S.ocr[P.num]).map(w => w.text).join(' ');
     if (!t && pics < 12) {   // scanned page with no text: let the AI look at it
       const im = await pageImage(S.pdf, P.num, 100, 'image/jpeg', 0.7);
       const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(im.blob); });

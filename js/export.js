@@ -1,6 +1,7 @@
 // Bakes the on-screen marks into a real PDF with pdf-lib.
 import { dataUrlToBytes } from './ui.js';
 import { pageAnnots } from './app.js';
+import { removeHidden } from './redact.js';
 
 const hex = h => {
   const n = parseInt(h.slice(1), 16);
@@ -97,5 +98,5 @@ export async function buildPdf(S) {
       }
     }
   }
-  return await doc.save();
+  return await removeHidden(await doc.save());   // black boxes: take the words out for real
 }

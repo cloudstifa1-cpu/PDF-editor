@@ -282,7 +282,7 @@ function el(tag, attrs) {
 /** A page's marks, with white cover-ups first so new text and highlights sit on top of them. */
 export const pageAnnots = n => {
   const list = S.annots.filter(a => a.page === n);
-  return [...list.filter(a => a.type === 'whiteout'), ...list.filter(a => a.type !== 'whiteout')];
+  return [...list.filter(a => a.type === 'whiteout'), ...list.filter(a => a.type !== 'whiteout' && a.type !== 'redact'), ...list.filter(a => a.type === 'redact')];
 };
 
 export function drawAnnots(p) {
@@ -293,6 +293,7 @@ export function drawAnnots(p) {
     const common = { 'data-id': a.id, class: 'ann' + (S.selected === a.id ? ' selected' : '') };
     if (a.type === 'highlight') g = el('rect', { ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: a.color, 'fill-opacity': .4, style: 'mix-blend-mode:multiply' });
     else if (a.type === 'whiteout') g = el('rect', { ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: '#fff' });
+    else if (a.type === 'redact') g = el('rect', { ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: '#000' });
     else if (a.type === 'pen') g = el('polyline', { ...common, points: a.pts.map(q => q.join(',')).join(' '), fill: 'none', stroke: a.color, 'stroke-width': a.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     else if (a.type === 'image') g = el('image', { ...common, href: a.src, x: a.x, y: a.y, width: a.w, height: a.h, preserveAspectRatio: 'none' });
     else if (a.type === 'note') {
@@ -336,7 +337,7 @@ export function addAnnots(list) {
 
 /* ---------------- Tools ---------------- */
 
-const DRAG_TOOLS = new Set(['select', 'highlight', 'pen', 'whiteout']);
+const DRAG_TOOLS = new Set(['select', 'highlight', 'pen', 'whiteout', 'redact']);
 const HINTS = {
   hand: 'Move: scroll and read.',
   select: 'Tap a mark to edit or delete it. Drag to move it.',
@@ -346,6 +347,7 @@ const HINTS = {
   text: 'Tap where you want to type.',
   edittext: 'Tap a line of text to change it.',
   whiteout: 'Drag over an area to cover it with white.',
+  redact: 'Drag over private words. When you save, they are removed from the file for good.',
 };
 
 function setTool(tool) {
@@ -451,7 +453,7 @@ function wireOverlay(p) {
     if (S.tool === 'pen') {
       drag = { kind: 'pen', pts: [[x, y]], tmp: el('polyline', { fill: 'none', stroke: S.style.pen, 'stroke-width': S.style.penW, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }) };
     } else {
-      drag = { kind: 'rect', x0: x, y0: y, tmp: el('rect', { fill: S.tool === 'whiteout' ? '#fff' : S.style.hl, 'fill-opacity': S.tool === 'whiteout' ? 1 : .4, stroke: '#00e5ff', 'stroke-width': 1 }) };
+      drag = { kind: 'rect', x0: x, y0: y, tmp: el('rect', { fill: S.tool === 'whiteout' ? '#fff' : S.tool === 'redact' ? '#000' : S.style.hl, 'fill-opacity': S.tool === 'whiteout' ? 1 : S.tool === 'redact' ? .8 : .4, stroke: '#00e5ff', 'stroke-width': 1 }) };
     }
     svg.appendChild(drag.tmp);
   });
@@ -495,7 +497,7 @@ function wireOverlay(p) {
       d.tmp.remove();
       const [x, y] = ptOf(e, p);
       const r = { x: Math.min(x, d.x0), y: Math.min(y, d.y0), w: Math.abs(x - d.x0), h: Math.abs(y - d.y0) };
-      if (r.w > 2 && r.h > 2) addAnnots([{ type: S.tool === 'whiteout' ? 'whiteout' : 'highlight', page: p.num, ...r, color: S.style.hl }]);
+      if (r.w > 2 && r.h > 2) addAnnots([{ type: S.tool === 'whiteout' || S.tool === 'redact' ? S.tool : 'highlight', page: p.num, ...r, color: S.style.hl }]);
     } else if (d.kind === 'move') {
       if (d.moved) { S.undo.push(d.snap); S.dirty = true; updateUndo(); }
       else if (e.type === 'pointerup') editSheet(byId(S.selected));
@@ -597,7 +599,7 @@ function editSheet(a) {
   if (a.type === 'note') noteSheet(a, true);
   else if (a.type === 'text') textSheet(a, true);
   else if (a.type === 'image') imageSheet(a);
-  else simpleSheet(a, { highlight: 'Highlight', pen: 'Drawing', whiteout: 'Erased area' }[a.type]);
+  else simpleSheet(a, { highlight: 'Highlight', pen: 'Drawing', whiteout: 'Erased area', redact: 'Blacked out' }[a.type]);
 }
 
 function deleteAnnot(a) {
@@ -645,6 +647,7 @@ async function save() {
   const bytes = await getOutput(); if (!bytes) return;
   downloadBytes(bytes, outName());
   S.dirty = false; if (!native) toast('Saved to Downloads.'); renderTabs();
+  if (S.annots.some(a => a.type === 'redact')) setTimeout(() => toast('Blacked-out words are gone from the saved copy. Your original file still has them.', 6000), 1500);
 }
 
 async function share() {
@@ -689,6 +692,7 @@ const ACTIONS = {
   vault: () => openVault(),
   organize: () => need() && lazy('./pages.js', 'openOrganize'),
   combine: () => lazy('./pages.js', 'openCombine'),
+  compare: () => need() && lazy('./compare.js', 'openCompare'),
   convert: () => need() && lazy('./convert.js', 'openConvert'),
   compress: () => need() && lazy('./compress.js', 'openCompress'),
   protect: () => need() && lazy('./compress.js', 'openProtect'),

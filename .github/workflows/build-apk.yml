@@ -57,6 +57,9 @@ jobs:
       - name: Menu, page counter and tool bar test
         run: python tests/test_interface.py
 
+      - name: Black out, compare, scan to Word test
+        run: python tests/test_redact_compare.py
+
       - name: Lock and private files test
         run: python tests/test_vault.py
 

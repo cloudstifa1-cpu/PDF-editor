@@ -2,6 +2,8 @@
 import { S, pdfjsLib } from './app.js';
 import { buildPdf } from './export.js';
 import { paragraphs } from './reader.js';
+import { openItems, openWords } from './redact.js';
+import { readScan } from './ocr.js';
 import { $, openSheet, closeSheet, toast, busy, loadScript, deliver } from './ui.js';
 
 const MIME = {
@@ -59,7 +61,7 @@ const blobB64 = b => new Promise(r => { const fr = new FileReader(); fr.onload =
 
 async function pageText(n) {
   const P = S.pages[n - 1];
-  return (P.text || await P.page.getTextContent()).items;
+  return openItems(P, (P.text || await P.page.getTextContent()).items);
 }
 
 function optionsSheet(title, html, run) {
@@ -83,7 +85,8 @@ const pageList = o => o.pages === 'this' ? [S.current || 1] : S.pages.map(p => p
 
 function wordSheet() {
   optionsSheet('Export to Word', `<div class="opt-group"><h3>Style</h3>${radio('mode', [
-    ['text', '<span><b>Editable text</b> — you can change the words. Layout is simplified.</span>'],
+    ['text', '<span><b>Editable text</b> — you can change the words. Layout is simplified. Scanned pages are read and turned into words too.</span>'],
+    ['pics', '<span><b>Editable text, scans as pictures</b> — scanned pages stay pictures.</span>'],
     ['exact', '<span><b>Exact look</b> — pages look the same, but are pictures (not editable).</span>']])}</div>${pagesPick()}`,
   async o => {
     busy('Loading Word tools…');
@@ -109,7 +112,11 @@ function wordSheet() {
           busy(`Reading page ${n}…`);
           if (i) children.push(new Paragraph({ children: [new PageBreak()] }));
           let paras = paragraphs(await pageText(n));
-          if (!paras.length && S.ocr[n]) paras = [{ text: S.ocr[n].map(w => w.text).join(' '), size: 11 }];
+          if (!paras.length && o.mode === 'text') {   // scanned page: read it now
+            const r = await readScan(await src.doc.getPage(n), pct => busy(`Reading scanned page ${n}… ${pct}%`)).catch(e => (console.error(e), null));
+            if (r?.paras.length) paras = r.paras;
+          }
+          if (!paras.length && S.ocr[n]) paras = [{ text: openWords(n, S.ocr[n]).map(w => w.text).join(' '), size: 11 }];
           if (!paras.length) {   // scanned page with no text: keep it as a picture
             const im = await pageImage(src.doc, n, 130);
             const w = 624, h = Math.round(w * im.h / im.w);
@@ -198,18 +205,20 @@ function excelSheet() {
     await loadScript('vendor/office/xlsx.js');
     const wb = XLSX.utils.book_new();
     const all = [];
-    let found = 0;
+    let found = 0; const src = await sourceDoc();
     for (const n of pageList(o)) {
       busy(`Reading page ${n}…`);
       let rows = tableFromText(await pageText(n));
-      if (!rows.length && S.ocr[n]) rows = tableFromText(S.ocr[n].map(w => ({ str: w.text, width: w.w, transform: [w.h, 0, 0, w.h, w.x, -w.y] })));
+      if (!rows.length && !S.ocr[n]) { const r = await readScan(await src.doc.getPage(n), pct => busy(`Reading scanned page ${n}… ${pct}%`)).catch(() => null); if (r?.words.length) rows = tableFromText(r.words.map(w => ({ str: w.text, width: w.w, transform: [w.h, 0, 0, w.h, w.x, -w.y] }))); }
+      if (!rows.length && S.ocr[n]) rows = tableFromText(openWords(n, S.ocr[n]).map(w => ({ str: w.text, width: w.w, transform: [w.h, 0, 0, w.h, w.x, -w.y] })));
       found += rows.length;
       if (o.layout === 'one') { if (all.length && rows.length) all.push([]); all.push(...rows); }
       else addSheet(wb, rows.length ? rows : [['(no text on this page)']], 'Page ' + n);
       await tick();
     }
+    src.done();
     if (o.layout === 'one') addSheet(wb, all.length ? all : [['(no text found)']], 'Sheet1');
-    if (!found) toast('No text found — if these are scanned pages, run OCR first.', 4500);
+    if (!found) toast('No text found on these pages.', 4500);
     const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     busy(false);
     deliver(new Blob([out], { type: MIME.xlsx }), base() + '.xlsx', MIME.xlsx);
@@ -247,7 +256,7 @@ function pptSheet() {
         const slide = pptx.addSlide();
         slide.addImage({ data: (await blobB64(im.blob)).replace(/^data:/, ''), x: (W - w) / 2, y: (H - h) / 2, w, h });
         if (o.notes) {
-          const t = paragraphs(await pageText(n)).map(p => p.text).join('\n\n') || (S.ocr[n] || []).map(w => w.text).join(' ');
+          const t = paragraphs(await pageText(n)).map(p => p.text).join('\n\n') || (openWords(n, S.ocr[n]) || []).map(w => w.text).join(' ');
           if (t) slide.addNotes(t);
         }
         await tick();
