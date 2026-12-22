@@ -5,6 +5,13 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "file_handlers": [
+    { "action": "./", "accept": { "application/pdf": [".pdf"], "application/x-pdflock": [".pdflock"],
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"], "application/msword": [".doc"],
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"], "application/vnd.ms-excel": [".xls"], "text/csv": [".csv"],
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"], "application/vnd.ms-powerpoint": [".ppt"] } }
+  ],
+  "launch_handler": { "client_mode": "focus-existing" },
   "background_color": "#0b0e12",
   "theme_color": "#0b0e12",
   "icons": [

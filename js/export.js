@@ -2,6 +2,7 @@
 import { dataUrlToBytes } from './ui.js';
 import { pageAnnots } from './app.js';
 import { removeHidden } from './redact.js';
+import { Letters } from './letters.js';
 
 const hex = h => {
   const n = parseInt(h.slice(1), 16);
@@ -34,6 +35,7 @@ export async function buildPdf(S) {
   const pages = doc.getPages();
   const cache = new Map();
   const images = new Map();
+  const L = await Letters.make(doc, S.annots.filter(a => a.type === 'text').map(a => a.text).join(' '));
 
   for (const P of S.pages) {
     const pg = pages[P.num - 1];
@@ -72,10 +74,9 @@ export async function buildPdf(S) {
       } else if (a.type === 'text') {
         const rot = degrees(angleAt(a.x, a.y));
         a.text.split('\n').forEach((line, i) => {
-          const t = safeText(font, line, cache);
-          if (!t.trim()) return;
+          if (!line.trim()) return;
           const [px, py] = toPdf(a.x, a.y + a.size * 0.8 + i * a.size * 1.2);
-          pg.drawText(t, { x: px, y: py, size: a.size, font, color: hex(a.color), rotate: rot });
+          L.text(pg, line, { x: px, y: py, size: a.size, font, color: hex(a.color), rotate: rot });
         });
       } else if (a.type === 'image') {
         let img = images.get(a.src);
@@ -98,5 +99,6 @@ export async function buildPdf(S) {
       }
     }
   }
+  await L.finish();
   return await removeHidden(await doc.save());   // black boxes: take the words out for real
 }

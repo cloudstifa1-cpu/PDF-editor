@@ -96,7 +96,7 @@ h1{color:var(--accent);text-shadow:0 0 24px rgba(63,176,224,.35)}
     <label class="pick" for="file">
       <strong id="pickTitle">Choose files</strong>
       <span>Pick one, or several to convert or zip together. On a computer you can drag files here.</span>
-      <input id="file" type="file" multiple accept=".docx,.txt,.rtf,.odt,.html,.htm,.epub,.pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.xlsx,.xls,.ods,.csv,.zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/rtf,text/rtf,application/vnd.oasis.opendocument.text,text/html,application/epub+zip,application/pdf,image/jpeg,image/png,image/webp,image/gif,image/bmp,image/svg+xml,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet,text/csv,text/comma-separated-values,application/zip,application/x-zip-compressed">
+      <input id="file" type="file" multiple accept=".docx,.txt,.rtf,.odt,.html,.htm,.epub,.pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.heic,.heif,image/heic,image/heif,.xlsx,.xls,.ods,.csv,.zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,application/rtf,text/rtf,application/vnd.oasis.opendocument.text,text/html,application/epub+zip,application/pdf,image/jpeg,image/png,image/webp,image/gif,image/bmp,image/svg+xml,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet,text/csv,text/comma-separated-values,application/zip,application/x-zip-compressed">
     </label>
     <ul class="files" id="fileList" hidden></ul>
   </section>
@@ -857,7 +857,7 @@ async function fileToCanvas(file,ext,bg){
     src=img; setTimeout(()=>URL.revokeObjectURL(url),1000);
   } else {
     try{bmp=await createImageBitmap(file);src=bmp;w=bmp.width;h=bmp.height;}
-    catch(e){const url=URL.createObjectURL(file);img=new Image();img.src=url;try{await img.decode();}catch(e2){URL.revokeObjectURL(url);throw new Error("This picture couldn't be opened. If it's a .heic photo, it isn't supported.");}
+    catch(e){const url=URL.createObjectURL(file);img=new Image();img.src=url;try{await img.decode();}catch(e2){URL.revokeObjectURL(url);throw new Error("This picture couldn't be opened. If it's a .heic photo, this device can't read those. iPhones and Macs can, so convert it there, or set the camera to save JPG.");}
       src=img;w=img.naturalWidth;h=img.naturalHeight;setTimeout(()=>URL.revokeObjectURL(url),1000);}
   }
   const k=Math.min(1,Math.sqrt(MAX_PX/(w*h))); w=Math.round(w*k); h=Math.round(h*k);
@@ -976,7 +976,7 @@ const $=id=>document.getElementById(id);
 const tick=()=>new Promise(r=>setTimeout(r));
 const base=n=>n.replace(/\.[^.]+$/,"");
 const extOf=n=>{const m=/\.([^.]+)$/.exec(n||"");return m?m[1].toLowerCase():"";};
-const KIND={docx:"doc",txt:"doc",rtf:"doc",odt:"doc",html:"doc",htm:"doc",epub:"doc",pdf:"pdf",jpg:"img",jpeg:"img",png:"img",webp:"img",gif:"img",bmp:"img",svg:"img",xlsx:"sheet",xls:"sheet",ods:"sheet",csv:"sheet",zip:"zip",doc:"olddoc",heic:"heic",heif:"heic"};
+const KIND={docx:"doc",txt:"doc",rtf:"doc",odt:"doc",html:"doc",htm:"doc",epub:"doc",pdf:"pdf",jpg:"img",jpeg:"img",png:"img",webp:"img",gif:"img",bmp:"img",svg:"img",heic:"img",heif:"img",xlsx:"sheet",xls:"sheet",ods:"sheet",csv:"sheet",zip:"zip",doc:"olddoc"};
 const TARGETS={doc:["pdf","docx","txt","rtf","odt","html","epub"],pdf:["docx","txt","rtf","odt","html","epub","jpg","png"],img:["jpg","png","webp","pdf"],sheet:["xlsx","csv"],zip:["unzip"]};
 const LABEL={pdf:"PDF",docx:"Word",txt:"Text",rtf:"Rich Text",odt:"OpenDocument",html:"Web page",epub:"ePub ebook",jpg:"JPG",png:"PNG",webp:"WebP",xlsx:"Excel",csv:"CSV",zip:"Zip file",unzip:"Unzip"};
 const SUB={pdf:".pdf",docx:".docx",txt:".txt",rtf:".rtf",odt:".odt",html:".html",epub:".epub",jpg:".jpg",png:".png",webp:".webp",xlsx:".xlsx",csv:".csv",zip:".zip",unzip:"take files out"};
@@ -1001,8 +1001,7 @@ function renderTargets(){
   box.innerHTML="";
   $("toWrap").hidden=!files.length;
   const k=files.length?(KIND[extOf(files[0].name)]||"other"):null;
-  if(k==="olddoc"){status("Old .doc files can't be read here. Open it in Google Docs, then download it as Word (.docx) and convert that.","err");}
-  else if(k==="heic"){status("HEIC photos aren't supported. In your phone's camera settings you can switch photos to JPG.","err");}
+  if(k==="olddoc"){status("Old .doc files open from the main screen: go back, tap Open file, and it turns into a PDF.","err");}
   if(!t.includes(target))target=null;
   for(const x of t){
     const b=document.createElement("button"); b.type="button"; b.className="chip"; b.setAttribute("aria-pressed",String(target===x));

@@ -90,3 +90,8 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 - Black out: words under a black box are really removed from the saved file.
 - Compare two PDFs: list of words added and taken out, plus a side-by-side report.
 - Export to Word or Excel reads scanned pages by itself.
+
+## Build 7 — More files and alphabets (done)
+- Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
+- Old .doc and .ppt files open (words only).
+- "Open with" on Android also takes old Word/PowerPoint and locked .pdflock files.

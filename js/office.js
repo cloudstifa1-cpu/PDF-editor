@@ -1,9 +1,9 @@
 // Turn Word (.docx), Excel (.xlsx/.xls/.csv) and PowerPoint (.pptx) files into PDFs. All done on the device.
 import { Writer, wrap } from './templates.js';
-import { safeText } from './export.js';
+import { Letters, CJK, RTL } from './letters.js';
 import { loadScript } from './ui.js';
 
-export const OFFICE_RE = /\.(docx|xlsx|xlsm|xls|csv|pptx)$/i;
+export const OFFICE_RE = /\.(docx?|xlsx|xlsm|xls|csv|pptx?)$/i;
 export const OFFICE_ACCEPT = '.docx,.xlsx,.xlsm,.xls,.csv,.pptx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation';
 export const isOffice = name => OFFICE_RE.test(name || '');
 export const pdfName = name => String(name || 'Document').replace(OFFICE_RE, '') + '.pdf';
@@ -24,6 +24,10 @@ export async function officeToPdf(bytes, name) {
   const ext = (name.match(OFFICE_RE) || [])[1]?.toLowerCase();
   if (ext === 'docx') return docxToPdf(bytes);
   if (ext === 'pptx') return pptxToPdf(bytes);
+  if (ext === 'doc' || ext === 'ppt') {
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b) return ext === 'doc' ? docxToPdf(bytes) : pptxToPdf(bytes);   // new kind of file with an old name
+    return (await import('./oldoffice.js')).oldToPdf(bytes, ext);
+  }
   if (ext) return sheetToPdf(bytes, ext);
   throw new Error('Not a Word, Excel or PowerPoint file');
 }
@@ -31,7 +35,7 @@ export async function officeToPdf(bytes, name) {
 async function zipOf(bytes) {
   await loadScript('vendor/office/jszip.js');
   try { return await JSZip.loadAsync(bytes); }
-  catch { throw new Error('This file is damaged or is an old format (.doc / .ppt). Save it as .docx / .pptx and try again.'); }
+  catch { throw new Error('This file is damaged or is an old format (.doc / .ppt). Save it again as .docx / .pptx and try that one.'); }
 }
 
 async function rels(zip, path) {
@@ -229,6 +233,8 @@ async function docxToPdf(bytes) {
   const w = await Writer.create([612, 792], 54);
   const SF = PDFLib.StandardFonts;
   for (const [k, n] of Object.entries({ sreg: 'TimesRoman', sbold: 'TimesRomanBold', sital: 'TimesRomanItalic', sboldital: 'TimesRomanBoldItalic', mreg: 'Courier', mbold: 'CourierBold', mital: 'CourierOblique', mboldital: 'CourierBoldOblique' })) w.f[k] = await w.doc.embedFont(SF[n]);
+  let sample = ''; for (const f of zip.file(/^word\/(document|header\d*|footer\d*|numbering)\.xml$/)) sample += await f.async('string');
+  await w.letters(sample + (/<w:sym /.test(sample) ? Object.values(SYM).join('') : ''));
   w.st = await wordStyles(zip); w.nums = await wordNumbers(zip, w.st);
   const body = dom.getElementsByTagNameNS(W, 'body')[0];
   const hf = await headersFooters(w, zip, rl, body);
@@ -347,7 +353,8 @@ function paraInfo(w, p, cell) {
   const plain = !item && ((num && num.id !== '0') || (!num && !st.found && /list|bullet/.test(style)));   // list we can't look up: use a dot
   const ind = item ? (own?.id != null ? { ...st.ind, ...item.ind, ...indOf(pPr) } : { ...item.ind, ...st.ind, ...indOf(pPr) })
     : plain ? { left: 25 + (num?.lvl || 0) * 18, first: -11 } : { ...st.ind, ...indOf(pPr) };
-  const align = jc === 'center' ? 'center' : (jc === 'right' || jc === 'end') ? 'right' : 'left';
+  const bidi = on(pPr && kid(pPr, W, 'bidi')) === true, side = (jc === 'right' || jc === 'end') !== bidi ? 'right' : 'left';   // right-to-left paragraphs flip sides
+  const align = jc === 'center' ? 'center' : side;
   const h = /^(title)$/.test(style) ? 24 : /heading1|^1$/.test(style) ? 18 : /heading2/.test(style) ? 15 : /heading[3-9]|subtitle/.test(style) ? 13 : 0;
   const look = { size: w.st.some ? 10 : 11, ...w.st.base, ...cell?.r, ...st.r };
   if (h && !st.r.size) look.size = h;                      // heading with no size of its own
@@ -361,6 +368,8 @@ function paraInfo(w, p, cell) {
   return { id: id || w.st.def, whole: own1('keepLines') ?? st.whole ?? false, lone: own1('widowControl') ?? st.lone ?? true, sp, mark: { ...look, ...rprOf(pPr && kid(pPr, W, 'rPr')) }, align, label, ind, h, look, tabs: tabsOf(pPr) || st.tabs, before: on(pPr && kid(pPr, W, 'pageBreakBefore')) === true };
 }
 
+/** Common Word symbols (Wingdings and Symbol fonts) as normal letters. */
+const SYM = { FEw: '\u2611', A8w: '\u2610', '6Fw': '\u2610', '71w': '\u2751', FDw: '\u2612', '78w': '\u2612', FCw: '\u2713', FBw: '\u2717', D8w: '\u27A2', E0w: '\u2192', DFw: '\u2190', '4Aw': '\u263A', A7w: '\u25AA', '6Cw': '\u25CF', '6Ew': '\u25A0', B7s: '\u2022', AEs: '\u2192', ACs: '\u2190', B0s: '\u00B0', B1s: '\u00B1', A3s: '\u2264', B3s: '\u2265', B9s: '\u2260', B4s: '\u00D7', B8s: '\u00F7', D6s: '\u221A', A5s: '\u221E', '61s': '\u03B1', '62s': '\u03B2', '67s': '\u03B3', '64s': '\u03B4', '44s': '\u0394', '6Ds': '\u03BC', '70s': '\u03C0', '71s': '\u03B8', '73s': '\u03C3', '53s': '\u03A3', '57s': '\u03A9', '77s': '\u03C9', D2s: '\u00AE', D3s: '\u00A9', D4s: '\u2122' };
 /** Every piece of text in a paragraph with its own look. {pb:true} marks a page break, {tab:true} a tab. */
 function runsOf(w, p, look) {
   const out = [], push = (t, o) => { if (t && !o.hide) out.push({ ...o, t: o.caps ? t.toUpperCase() : t }); };
@@ -388,6 +397,7 @@ function runsOf(w, p, look) {
       if (k === 't') push(n.textContent.replace(/[\r\n\t]+/g, ' '), o);
       else if (k === 'tab') out.push({ ...o, t: '    ', tab: true });
       else if (k === 'noBreakHyphen') push('-', o);
+      else if (k === 'sym') push(SYM[(attr(n, W, 'char') || '').toUpperCase().replace(/^F0/, '').padStart(2, '0') + (/wingdings/i.test(attr(n, W, 'font') || '') ? 'w' : 's')] || '', o);
       else if (k === 'cr') push('\n', o);
       else if (k === 'br') { if (/^(page|column)$/.test(attr(n, W, 'type') || '')) out.push({ pb: attr(n, W, 'type') }); else push('\n', o); }
     }
@@ -400,6 +410,7 @@ const drawSize = s => Math.max(5, Math.min(s.size || 11, 72)) * (s.va ? 0.65 : 1
 /** Width of text the way it is drawn (letter by letter, no kerning), so mixed pieces line up. */
 function textW(w, font, t, size) {
   w.cw ||= new Map(); let m = w.cw.get(font); if (!m) w.cw.set(font, m = new Map());
+  if (font.pic) return font.widthOfTextAtSize(t, size);
   let sum = 0;
   for (const ch of t) { let v = m.get(ch); if (v === undefined) m.set(ch, v = font.widthOfTextAtSize(ch, 1000) / 1000); sum += v; }
   return sum * size;
@@ -410,9 +421,9 @@ function startOf(w, info, segs, maxW) {
   const cap = maxW * 0.6, L = Math.max(0, Math.min(info.ind.left || 0, cap)), right = Math.max(0, Math.min(info.ind.right || 0, maxW * 0.3));
   const first = Math.max(-L, Math.min(info.ind.first || 0, cap)), left = L + Math.min(0, first), hang = L - left;
   if (info.label) {
-    const f = fontOf(w, info.label), t = safeText(f, info.label.caps ? info.label.t.toUpperCase() : info.label.t, w.cache), need = textW(w, f, t, drawSize(info.label)) + 5;
+    const t = info.label.caps ? info.label.t.toUpperCase() : info.label.t, f = w.L.runs(fontOf(w, info.label), t)[0]?.f || fontOf(w, info.label), need = textW(w, f, t, drawSize(info.label)) + 5;
     const at = Math.max(0, first);
-    return { left: left + at, right, hang: at ? -at : hang || 0, segs: [{ ...info.label, t, label: true, min: Math.max(hang, need) }, ...segs] };
+    return { left: left + at, right, hang: at ? -at : hang || 0, segs: [{ ...info.label, t, lf: f, label: true, min: Math.max(hang, need) }, ...segs] };
   }
   return { left, right, hang, segs: first > 0 ? [{ ...info.look, u: false, s: false, bg: null, t: '', label: true, min: first }, ...segs] : segs };
 }
@@ -424,7 +435,11 @@ function richLines(w, segs, maxW, hang = 0) {
   const endLine = last => {
     while (line.length && !line[line.length - 1].t.trim() && !line[line.length - 1].label) line.pop();
     const out = [];                                        // join neighbours with the same look, so text stays searchable
-    for (const s of line) { const q = out[out.length - 1]; if (q && q.k === s.k) { q.t += s.t; q.w += s.w; } else out.push({ ...s }); }
+    for (const [i, s] of line.entries()) {
+      const q = out[out.length - 1], after = line[i + 1];
+      const gap = q?.f.pic && RTL.test(q.t) && !s.t.trim() && after?.f.pic && RTL.test(after.t);   // spaces inside a right-to-left phrase
+      if (q && (q.k === s.k || gap)) { q.t += s.t; q.w += s.w; } else out.push({ ...s });
+    }
     lines.push({ segs: out, w: out.reduce((a, s) => a + s.w, 0), size: lineSize(line) || Math.max(5, Math.min(last?.size || 11, 72)), nat: Math.max(...(line.length ? line : [last || {}]).map(s => w.st.famOf(s.font).nat)), x: lines.length ? hang : 0 });
     line = []; x = 0;
   };
@@ -442,14 +457,16 @@ function richLines(w, segs, maxW, hang = 0) {
     word = []; ww = 0;
   };
   for (const s of segs) {
-    if (s.label) { const f = fontOf(w, s); line.push({ ...s, f, k: 'label', w: s.min }); x += s.min; continue; }
+    if (s.label) { const f = s.lf || fontOf(w, s); line.push({ ...s, f, k: 'label', w: s.min }); x += s.min; continue; }
     const f = fontOf(w, s), k = [s.b, s.i, s.u, s.s, s.size, s.color, s.bg, s.va, w.st.famOf(s.font).fam].join('|');
     for (const piece of s.t.split(/(\n| +)/)) {
       if (!piece) continue;
       if (piece === '\n') { endWord(); endLine(s); continue; }
-      const t = safeText(f, piece, w.cache), q = { ...s, t, f, k, w: textW(w, f, t, drawSize(s)) };
-      if (piece[0] === ' ') { endWord(); if (x || !lines.length) { line.push(q); x += q.w; } }
-      else { word.push(q); ww += q.w; }
+      if (piece[0] === ' ') { endWord(); if (x || !lines.length) { const sw = textW(w, f, piece, drawSize(s)); line.push({ ...s, t: piece, f, k, w: sw }); x += sw; } continue; }
+      for (const r of w.L.runs(f, piece)) {
+        const each = r.f.pic && CJK.test(r.t) ? [...r.t] : [r.t];   // Chinese and Japanese may break between any two letters
+        for (const t of each) { const q = { ...s, t, f: r.f, k: r.f === f ? k : k + r.f.name, w: textW(w, r.f, t, drawSize(s)) }; if (each.length > 1) endWord(); word.push(q); ww += q.w; if (each.length > 1) endWord(); }
+      }
     }
   }
   endWord(); if (line.length || !lines.length) endLine(segs[segs.length - 1]);
@@ -465,7 +482,8 @@ function drawLine(w, line, x, y, shade) {
     const back = s.bg || shade;
     const color = hexOk(s.color) && !(light(s.color) && !(back && !light(back))) ? rgbHex(s.color) : back && !light(back) ? PDFLib.rgb(1, 1, 1) : ink;   // never pale text on white
     if (s.bg) w.page.drawRectangle({ x, y: by - size * 0.22, width: s.w, height: size * 1.15, color: rgbHex(s.bg) });
-    w.page.drawText(s.t, { x, y: by, size, font: s.f, color });
+    if (!s.f.pic) w.page.drawText(s.t, { x, y: by, size, font: s.f, color });
+    else if (w.page.stub) w.page.drawImage(); else w.L.pic(w.page, s.t, { x, y: by, w: s.w, size, f: s.f, color });
     const rule = dy => w.page.drawLine({ start: { x, y: by + dy }, end: { x: x + s.w, y: by + dy }, thickness: Math.max(0.5, size * 0.055), color });
     if (s.u) rule(-size * 0.13);
     if (s.s) rule(size * 0.27);
@@ -659,7 +677,7 @@ function drawGrid(w, rows, size, { header = false, widths = null } = {}) {
   const black = PDFLib.rgb(0, 0, 0), grey = PDFLib.rgb(0.55, 0.55, 0.55), shade = PDFLib.rgb(0.9, 0.92, 0.96);
   const lay = (row, bold) => cw.map((cwid, i) => {
     const font = bold ? fb : f;
-    return String(row[i] ?? '').split('\n').flatMap(t => wrap(safeText(font, t, w.cache), font, size, Math.max(10, cwid - pad * 2)));
+    return String(row[i] ?? '').split('\n').flatMap(t => wrap(t, w.L.ruler(font), size, Math.max(10, cwid - pad * 2)));
   });
   const drawRow = (row, bold) => {
     const cells = lay(row, bold), h = Math.max(1, ...cells.map(c => c.length)) * lead + pad * 2;
@@ -668,7 +686,7 @@ function drawGrid(w, rows, size, { header = false, widths = null } = {}) {
     cells.forEach((lines, i) => {
       if (bold) w.page.drawRectangle({ x, y: w.y - h, width: cw[i], height: h, color: shade });
       w.page.drawRectangle({ x, y: w.y - h, width: cw[i], height: h, borderColor: grey, borderWidth: 0.6 });
-      lines.forEach((ln, k) => ln && w.page.drawText(ln, { x: x + pad, y: w.y - pad - size - k * lead + 1, size, font: bold ? fb : f, color: black }));
+      lines.forEach((ln, k) => ln && w.L.text(w.page, ln, { x: x + pad, y: w.y - pad - size - k * lead + 1, size, font: bold ? fb : f, color: black }));
       x += cw[i];
     });
     w.y -= h;
@@ -682,9 +700,14 @@ function drawGrid(w, rows, size, { header = false, widths = null } = {}) {
 async function sheetToPdf(bytes, ext) {
   await loadScript('vendor/office/xlsx.js');
   let book;
-  try { book = XLSX.read(bytes, { type: 'array', ...(ext === 'csv' ? { raw: false } : {}) }); }
+  try {
+    let text = null;
+    if (ext === 'csv') { try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = new TextDecoder('windows-1252').decode(bytes); } }
+    book = text === null ? XLSX.read(bytes, { type: 'array' }) : XLSX.read(text.replace(/^\uFEFF/, ''), { type: 'string', raw: false });
+  }
   catch { throw new Error('Could not read this spreadsheet'); }
   const w = await Writer.create([792, 612], 36);           // landscape
+  await w.letters(book.SheetNames.join(' ') + book.SheetNames.map(n => XLSX.utils.sheet_to_csv(book.Sheets[n])).join(' '));
   let first = true;
   for (const sheetName of book.SheetNames) {
     const rows = XLSX.utils.sheet_to_json(book.Sheets[sheetName], { header: 1, raw: false, blankrows: false, defval: '' })
@@ -695,7 +718,7 @@ async function sheetToPdf(bytes, ext) {
     const size = 9, n = Math.max(...rows.map(r => r.length));
     // trim empty columns on the right
     let used = n; while (used > 1 && rows.every(r => !(r[used - 1] || '').trim())) used--;
-    const width = i => Math.min(200, Math.max(30, ...rows.slice(0, 300).map(r => w.f.reg.widthOfTextAtSize(safeText(w.f.reg, (r[i] || '').split('\n')[0], w.cache), size) + 8)));
+    const width = i => Math.min(200, Math.max(30, ...rows.slice(0, 300).map(r => w.L.width(w.f.reg, (r[i] || '').split('\n')[0], size) + 8)));
     const widths = Array.from({ length: used }, (_, i) => width(i));
     // split wide sheets into column groups that fit the page
     const groups = []; let g = [], sum = 0;
@@ -724,7 +747,8 @@ async function pptxToPdf(bytes) {
   const ids = [...pdom.getElementsByTagName('p:sldId')].map(s => s.getAttributeNS(R, 'id') || s.getAttribute('r:id'));
   const doc = await PDFLib.PDFDocument.create();
   const F = { reg: await doc.embedFont(PDFLib.StandardFonts.Helvetica), bold: await doc.embedFont(PDFLib.StandardFonts.HelveticaBold) };
-  const cache = new Map();
+  let words = ''; for (const f of zip.file(/^ppt\/slides\/slide\d+\.xml$/)) words += await f.async('string');
+  const L = await Letters.make(doc, words);
   for (const id of ids) {
     const path = resolve('ppt', prl[id] || ''); const f = zip.file(path); if (!f) continue;
     const dom = xml(await f.async('string'));
@@ -762,12 +786,12 @@ async function pptxToPdf(bytes) {
         const fill = rPr?.getElementsByTagNameNS(A, 'srgbClr')[0]?.getAttribute('val');
         const color = fill && /^[0-9a-f]{6}$/i.test(fill) ? rgbHex(fill) : PDFLib.rgb(0, 0, 0);
         const bullet = !isTitle && (p.getElementsByTagNameNS(A, 'pPr')[0]?.getAttribute('lvl') || ph === 'body') ? '• ' : '';
-        for (const ln of wrap(safeText(font, bullet + text, cache), font, size, Math.max(20, box.w - 8))) {
+        for (const ln of wrap(bullet + text, L.ruler(font), size, Math.max(20, box.w - 8))) {
           y -= size * 1.15;
           if (y < 4) break;
-          const tw = font.widthOfTextAtSize(ln, size);
+          const tw = L.width(font, ln, size);
           const x = box.x + 4 + (algn === 'ctr' ? (box.w - 8 - tw) / 2 : algn === 'r' ? box.w - 8 - tw : 0);
-          if (ln) page.drawText(ln, { x, y, size, font, color });
+          if (ln) L.text(page, ln, { x, y, size, font, color });
         }
         y -= size * 0.3;
       }
@@ -775,5 +799,6 @@ async function pptxToPdf(bytes) {
     }
   }
   if (!doc.getPageCount()) doc.addPage([PW, PH]);
+  await L.finish();
   return doc.save();
 }

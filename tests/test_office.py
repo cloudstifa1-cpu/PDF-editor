@@ -207,6 +207,23 @@ async def main():
             w = await pg.evaluate("() => import('/js/app.js').then(async m => { const v = (await m.S.pdf.getPage(1)).getViewport({scale:1}); return v.width > v.height; })")
             check('PowerPoint: pages are landscape like slides', w)
 
+            # other alphabets, old Word and PowerPoint files
+            r = await open_file('world.docx')
+            check('Letters: Greek, Russian and Polish are real, searchable words', all(x in ''.join(r['text'].split()) for x in ('Ελληνικά', 'Русскийжирный', 'Łódź', 'ячейка')), r['text'][:90])
+            check('Letters: nothing turned into question marks', '?' not in r['text'])
+            check('Letters: Chinese, Arabic, Hebrew, emoji and check box are drawn', r['images'] >= 8, r['images'])
+            r = await open_file('world.csv'); check('Letters: work in spreadsheets', 'Москва' in r['text'] and 'Αθήνα' in r['text'] and '?' not in r['text'], r['text'])
+            ink = await pg.evaluate("""async () => { const { S } = await import('/js/app.js'), p = await S.pdf.getPage(1), t = (await p.getTextContent()).items.find(i => i.str.includes('Москва')), vp = p.getViewport({ scale: 4 }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+              const g = c.getContext('2d'); await p.render({ canvasContext: g, viewport: vp }).promise; const x = t.transform[4] * 4, y = vp.height - t.transform[5] * 4, out = [];
+              for (let k = 0; k < 6; k++) { const d = g.getImageData(x + t.width * 4 * k / 6, y - 26, t.width * 4 / 6, 28).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] && d[i] < 128) n++; out.push(n); } return out; }""")
+            check('Letters: every letter is really drawn', min(ink) > 10, ink)
+            r = await open_file('oldword.doc'); check('Old Word: words are kept', all(x in ''.join(r['text'].split()) for x in ('Oldreporttitle', '“curly”quotes', 'Ωmega', 'cell11', 'Pagetwooftheoldfile')), r['text'][:200])
+            r = await open_file('oldslides.ppt'); check('Old PowerPoint: one page per slide with its words', r['pages'] == 2 and 'Slide One Title' in r['text'] and 'Second slide words' in r['text'].split('\n')[1], r['text'])
+            await pg.evaluate("() => import('/js/app.js').then(async m => { m.S.annots.push({ id: 9999, type: 'text', page: 1, x: 60, y: 300, size: 14, color: '#000000', text: 'Привет 你好' }); })")
+            t = await pg.evaluate("async () => { const { S, pdfjsLib } = await import('/js/app.js'), { buildPdf } = await import('/js/export.js'); const d = await pdfjsLib.getDocument({ data: await buildPdf(S) }).promise; return (await (await d.getPage(1)).getTextContent()).items.map(i => i.str).join(' '); }")
+            check('Letters: work in text you add to a PDF', 'Привет' in t, t)
+            open('/tmp/thing.xyz', 'wb').write(b'hello'); await pg.set_input_files('#filePdf', '/tmp/thing.xyz'); await pg.wait_for_function("() => document.querySelector('#toast').textContent.includes('is something else')", timeout=5000); check('unknown file gets a clear message', True)
+
             # a broken file shows a message instead of crashing
             bad = FIX('broken.docx')
             open(bad, 'wb').write(b'not really a word file')

@@ -728,7 +728,11 @@ async function openAnyFile(bytes, name) {
     catch (e) { toast(e.message || String(e), 4500); }
     return;
   }
-  if (!isOffice(name)) return loadBytes(bytes, name, { newTab: true });
+  if (!isOffice(name)) {
+    const start = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+    if (!start.includes('%PDF') && !/\.pdf$/i.test(name)) return toast('This app opens PDF, Word, Excel, PowerPoint and locked files. "' + name + '" is something else.', 5000);
+    return loadBytes(bytes, name, { newTab: true });
+  }
   try {
     busy('Turning ' + name + ' into a PDF…');
     const pdf = await officeToPdf(bytes, name);
@@ -758,6 +762,14 @@ async function openIncoming() {
     await openAnyFile(bytes, info.name || 'Document.pdf');
   } catch (e) { busy(false); toast('Could not open that file: ' + (e.message || e), 4500); }
 }
+// Installed on a computer: "Open with" from the file list
+if ('launchQueue' in window) launchQueue.setConsumer(async p => {
+  for (const h of p.files || []) {
+    const f = await h.getFile();
+    if (!(isDesktop() && S.pdf) && S.dirty && !confirm('You have unsaved changes. Open the new file anyway?')) return;
+    setTool('hand'); await openAnyFile(new Uint8Array(await f.arrayBuffer()), f.name);
+  }
+});
 window.onIncomingFile = openIncoming;
 openIncoming();
 

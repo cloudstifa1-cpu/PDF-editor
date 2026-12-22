@@ -1,4 +1,5 @@
 // Templates: make new PDFs from ready-made layouts, and stamp page numbers / header / footer / watermark.
+import { Letters, isRTL } from './letters.js';
 import { S, loadBytes, confirmBake } from './app.js';
 import { buildPdf, openLib, safeText } from './export.js';
 import { $, openSheet, closeSheet, toast, busy, esc } from './ui.js';
@@ -40,6 +41,7 @@ export class Writer {
     w.f = { reg: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold),
       ital: await doc.embedFont(StandardFonts.HelveticaOblique), boldital: await doc.embedFont(StandardFonts.HelveticaBoldOblique) };
     w.cache = new Map();
+    w.L = await Letters.make(doc);
     w.newPage();
     return w;
   }
@@ -49,13 +51,13 @@ export class Writer {
   gap(h) { this.y -= h; }
   text(str, { font = 'reg', size = 11, color = INK, align = 'left', indent = 0, lead = 1.35, after = 6 } = {}) {
     const f = this.f[font];
-    const lines = wrap(safeText(f, String(str ?? ''), this.cache), f, size, this.width - indent);
+    const L = this.L, lines = wrap(String(str ?? ''), L.ruler(f), size, this.width - indent);
     for (const ln of lines) {
       this.need(size * lead);
       this.y -= size;
-      const tw = f.widthOfTextAtSize(ln, size);
+      const tw = L.width(f, ln, size); if (align === 'left' && isRTL(ln)) align = 'right';
       const x = this.m + indent + (align === 'center' ? (this.width - indent - tw) / 2 : align === 'right' ? this.width - indent - tw : 0);
-      if (ln) this.page.drawText(ln, { x, y: this.y, size, font: f, color });
+      if (ln) L.text(this.page, ln, { x, y: this.y, size, font: f, color });
       this.y -= size * (lead - 1);
     }
     this.y -= after;
@@ -68,7 +70,9 @@ export class Writer {
   box(x, size = 10) {   // empty checkbox at current line
     this.page.drawRectangle({ x, y: this.y - size * 0.15, width: size, height: size, borderColor: INK, borderWidth: 1 });
   }
-  save() { return this.doc.save(); }
+  /** Gets ready to draw this text, loading extra letters only if it needs them. */
+  async letters(sample) { this.L = await Letters.make(this.doc, sample); }
+  async save() { await this.L.finish(); return this.doc.save(); }
 }
 
 /* ---------------- Templates ---------------- */
@@ -253,7 +257,7 @@ function fillTemplate(t) {
     const size = $('#sz', body).value === 'a4' ? [595.28, 841.89] : [612, 792];
     closeSheet(); busy('Making PDF…');
     try {
-      const w = await Writer.create(size, t.id === 'flyer' ? 54 : 72);
+      const w = await Writer.create(size, t.id === 'flyer' ? 54 : 72); await w.letters(Object.values(v).join(' '));
       await t.draw(w, v);
       const bytes = await w.save();
       busy(false);
