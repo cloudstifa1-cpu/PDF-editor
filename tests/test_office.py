@@ -54,6 +54,39 @@ async def main():
             check('Word: picture kept', r['images'] >= 1, f"{r['images']} images")
             check('Word: marked unsaved so Save is offered', r['dirty'] is True)
 
+            # mixed styles inside one line, headers and footers
+            r = await open_file('rich.docx')
+            pp = await pg.evaluate("""async () => {
+              const { S } = await import('/js/app.js'), out = [];
+              for (let i = 1; i <= S.pdf.numPages; i++) {
+                const p = await S.pdf.getPage(i); await p.getOperatorList(); const tc = await p.getTextContent();
+                out.push(tc.items.filter(t => t.str.trim()).map(t => ({ s: t.str, x: t.transform[4], y: t.transform[5], w: t.width, h: t.height, f: p.commonObjs.get(t.fontName).name })));
+              } return out; }""")
+            p1 = pp[0]
+            font = lambda word: next((t['f'] for t in p1 if word in t['s']), 'MISSING')
+            for word, want in (('Plain start', 'Helvetica'), ('boldword', 'Helvetica-Bold'), ('italicword', 'Helvetica-Oblique'), ('bothword', 'Helvetica-BoldOblique'),
+                               ('believ', 'Helvetica-Bold'), ('able, H', 'Helvetica'), ('boldinbullet', 'Helvetica-Bold'), ('cell plain', 'Helvetica'), ('boldcell', 'Helvetica-Bold')):
+                check(f'Word: "{word}" keeps its own style', font(word) == want, font(word))
+            it = {k: next(t for t in p1 if k in t['s']) for k in ('bigword', 'blueword', 'un', 'believ', 'able, H', 'spancell', 'lastcell')}
+            check('Word: bigger letters stay bigger', it['bigword']['h'] > it['blueword']['h'] * 1.5)
+            check('Word: a word that is part bold is not split apart', abs(it['believ']['x'] + it['believ']['w'] - it['able, H']['x']) < 1 and it['believ']['y'] == it['able, H']['y'])
+            check('Word: nothing runs off the page', all(t['x'] >= 50 and t['x'] + t['w'] <= 562 and 20 < t['y'] < 780 for q in pp for t in q))
+            words = [' '.join(t['s'] for t in q) for q in pp]
+            check('Word: page break after text on the same line works', 'beforebreak' in words[0] and 'afterbreak' in words[1])
+            check('Word: first page has its own header', 'FirstPageHeader' in words[0] and 'LeftHead' not in words[0])
+            hd = {k: next(t for t in pp[1] if k in t['s']) for k in ('LeftHead', 'MidHead', 'RightHead')}
+            check('Word: header sits left, middle and right on one line', hd['LeftHead']['x'] < 60 and abs(hd['MidHead']['x'] + hd['MidHead']['w'] / 2 - 306) < 3 and abs(hd['RightHead']['x'] + hd['RightHead']['w'] - 558) < 3 and len({t['y'] for t in hd.values()}) == 1)
+            check('Word: header is on the following page too', 'LeftHead' in words[2])
+            check('Word: new section has its own header', 'SectionTwoHeader' in words[-1] and 'LeftHead' not in words[-1])
+            squash = [''.join(x.split()) for x in words]
+            check('Word: footer page numbers are right on every page', all(f'Page{i + 1}of{len(pp)}' in x for i, x in enumerate(squash)), f'{len(pp)} pages')
+            top = max(t['y'] for t in pp[1] if 'afterbreak' in t['s'])
+            check('Word: page text starts below the header', top < min(t['y'] for t in hd.values()) - 20)
+            check('Word: no lines lost', all(f'Filler line {i} ends' in ' '.join(words) for i in range(45)))
+            if os.environ.get('SHOTS'):
+                import base64; b64 = await pg.evaluate("async () => { const { S } = await import('/js/app.js'); const b = new Uint8Array(await S.pdf.getData()); let s = ''; for (const c of b) s += String.fromCharCode(c); return btoa(s); }")
+                open(os.environ['SHOTS'] + '/rich.pdf', 'wb').write(base64.b64decode(b64))
+
             r = await open_file('sample.xlsx')
             check('Excel: sheet names and cells kept', all(s in r['text'] for s in ('Budget', 'Item', 'Cost', 'Paper', '12.5', 'Ink', 'printer')))
             check('Excel: wide sheet split over pages, all 30 columns present', all(f'Column{i}' in r['text'] for i in (1, 15, 30)) and r['pages'] >= 3, f"{r['pages']} pages")

@@ -58,79 +58,334 @@ async function embedPic(doc, zip, path) {
 
 /* ---------------- Word ---------------- */
 
+const on = el => { if (!el) return undefined; const v = attr(el, W, 'val'); return !(v === '0' || v === 'false' || v === 'off' || v === 'none'); };
+const HILITE = { yellow: 'FFFF00', green: '00FF00', cyan: '00FFFF', magenta: 'FF00FF', blue: '0000FF', red: 'FF0000', darkBlue: '000080', darkCyan: '008080',
+  darkGreen: '008000', darkMagenta: '800080', darkRed: '800000', darkYellow: '808000', darkGray: '808080', lightGray: 'C0C0C0', black: '000000' };
+const hexOk = c => /^[0-9a-f]{6}$/i.test(c || '');
+const light = h => { const n = parseInt(h, 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 200; };
+
+/** Reads the letter settings (bold, italic, size…) from an rPr element. Only what is actually set. */
+function rprOf(rPr) {
+  const o = {}; if (!rPr) return o;
+  const flag = (k, name) => { const v = on(kid(rPr, W, name)); if (v !== undefined) o[k] = v; };
+  flag('b', 'b'); flag('i', 'i'); flag('u', 'u'); flag('s', 'strike'); flag('caps', 'caps'); flag('hide', 'vanish');
+  const sz = +attr(kid(rPr, W, 'sz'), W, 'val'); if (sz) o.size = sz / 2;
+  const c = kid(rPr, W, 'color') && attr(kid(rPr, W, 'color'), W, 'val'); if (c) o.color = hexOk(c) ? c : null;
+  const va = kid(rPr, W, 'vertAlign') && attr(kid(rPr, W, 'vertAlign'), W, 'val'); if (va) o.va = va === 'superscript' ? 1 : va === 'subscript' ? -1 : 0;
+  const hl = kid(rPr, W, 'highlight') && attr(kid(rPr, W, 'highlight'), W, 'val'), sh = kid(rPr, W, 'shd') && attr(kid(rPr, W, 'shd'), W, 'fill');
+  if (hl) o.bg = HILITE[hl] || null; else if (sh) o.bg = hexOk(sh) && !/^f{6}$/i.test(sh) ? sh : null;
+  return o;
+}
+const tabsOf = pPr => { const t = pPr && kid(pPr, W, 'tabs'); return t ? kids(t, W, 'tab').map(x => attr(x, W, 'val')).filter(v => v !== 'clear') : null; };
+
+/** Reads styles.xml → get(id) gives a style's settings with everything it is based on. */
+async function wordStyles(zip) {
+  const f = zip.file('word/styles.xml'), map = {}, done = {}; let base = {}, def = null;
+  if (f) {
+    const root = xml(await f.async('string')).documentElement;
+    const dd = kid(root, W, 'docDefaults'), rd = dd && kid(dd, W, 'rPrDefault'); base = rprOf(rd && kid(rd, W, 'rPr'));
+    for (const s of kids(root, W, 'style')) {
+      const id = attr(s, W, 'styleId'), pPr = kid(s, W, 'pPr'); map[id] = s;
+      if (attr(s, W, 'type') === 'paragraph' && /^(1|true)$/.test(attr(s, W, 'default') || '')) def = id;
+      done[id] = null; map[id] = { r: rprOf(kid(s, W, 'rPr')), jc: pPr && attr(kid(pPr, W, 'jc'), W, 'val'), tabs: tabsOf(pPr), up: attr(kid(s, W, 'basedOn'), W, 'val'), name: attr(kid(s, W, 'name'), W, 'val') || '' };
+    }
+  }
+  const get = (id, depth = 0) => {
+    if (!id || !map[id] || depth > 12) return { r: {}, name: '' };
+    if (done[id]) return done[id];
+    const s = map[id], up = get(s.up, depth + 1);
+    return (done[id] = { r: { ...up.r, ...s.r }, jc: s.jc || up.jc, tabs: s.tabs || up.tabs, name: s.name, found: true });
+  };
+  return { base, def, get };
+}
+
+/** Paragraphs and tables in order, looking inside content controls (sdt) too. */
+function* blocks(el) {
+  for (const n of el.childNodes) {
+    if (n.namespaceURI !== W) continue;
+    if (n.localName === 'p' || n.localName === 'tbl') yield n;
+    else if (n.localName === 'sdt') { const c = kid(n, W, 'sdtContent'); if (c) yield* blocks(c); }
+  }
+}
+
 async function docxToPdf(bytes) {
   const zip = await zipOf(bytes);
   const main = zip.file('word/document.xml');
   if (!main) throw new Error('This is not a Word .docx file');
   const dom = xml(await main.async('string')), rl = await rels(zip, 'word/_rels/document.xml.rels');
   const w = await Writer.create([612, 792], 54);
+  w.st = await wordStyles(zip);
   const body = dom.getElementsByTagNameNS(W, 'body')[0];
-  for (const el of body.childNodes) {
-    if (el.namespaceURI !== W) continue;
-    if (el.localName === 'p') await wordPara(w, zip, rl, el);
-    else if (el.localName === 'tbl') wordTable(w, el);
+  const hf = await headersFooters(w, zip, rl, body);
+  w.top = hf.top; w.bottom = hf.bottom; w.y = w.size[1] - w.top;
+  const starts = [0]; let sec = 0;                          // first page of each section
+  for (const el of blocks(body)) {
+    if (el.localName === 'tbl') { wordTable(w, el); continue; }
+    await wordPara(w, zip, rl, el);
+    const pPr = kid(el, W, 'pPr');
+    if (pPr && kid(pPr, W, 'sectPr') && hf.sections[sec + 1]) {
+      const cont = hf.sections[++sec].type === 'continuous';
+      if (!cont) w.newPage();
+      starts.push(w.doc.getPageCount() - (cont ? 0 : 1));
+    }
   }
+  await hf.draw(starts);
   return w.save();
 }
 
-function paraInfo(p) {
-  const pPr = kid(p, W, 'pPr');
-  const style = (attr(kid(pPr || p, W, 'pStyle'), W, 'val') || '').toLowerCase();
-  const jc = attr(kid(pPr || p, W, 'jc'), W, 'val');
-  const list = !!(pPr && kid(pPr, W, 'numPr')) || /list|bullet/.test(style);
-  const align = jc === 'center' ? 'center' : (jc === 'right' || jc === 'end') ? 'right' : 'left';
-  return { style, align, list };
+/** Headers and footers: measures them first (so the page text leaves room), then draws them on every page. */
+async function headersFooters(w, zip, rl, body) {
+  const EDGE = 28, sections = [], parts = {};
+  const setF = zip.file('word/settings.xml');
+  const evenOdd = !!setF && on(xml(await setF.async('string')).getElementsByTagNameNS(W, 'evenAndOddHeaders')[0]) === true;
+  let prev = {};
+  for (const s of all(body, W, 'sectPr')) {
+    const refs = { ...prev };
+    for (const kind of ['header', 'footer']) for (const r of kids(s, W, kind + 'Reference')) refs[kind + ':' + (attr(r, W, 'type') || 'default')] = rl[r.getAttributeNS(R, 'id')];
+    const start = attr(kid(s, W, 'pgNumType'), W, 'start');
+    sections.push({ refs, title: on(kid(s, W, 'titlePg')) === true, type: attr(kid(s, W, 'type'), W, 'val'), start: start === null ? null : +start });
+    prev = refs;
+  }
+  const render = async (part, page, y, fields) => {        // borrows the normal paragraph/table drawing
+    const keep = [w.page, w.y]; let ink = false;
+    w.page = page || new Proxy({}, { get: () => () => { ink = true; } });
+    w.y = y; w.hf = fields; w.need = w.newPage = () => {};
+    try { for (const el of blocks(part.root)) { if (el.localName === 'tbl') wordTable(w, el); else await wordPara(w, zip, part.rl, el); } }
+    finally { delete w.need; delete w.newPage; w.hf = null; }
+    const h = y - w.y; [w.page, w.y] = keep; return ink ? h : 0;
+  };
+  let top = w.m, bottom = w.m;
+  for (const s of sections) for (const [key, target] of Object.entries(s.refs)) {
+    if (!target || parts[target]) continue;
+    const path = resolve('word', target), f = zip.file(path); if (!f) continue;
+    const part = parts[target] = { root: xml(await f.async('string')).documentElement, rl: await rels(zip, path.replace(/([^/]+)$/, '_rels/$1.rels')) };
+    part.h = await render(part, null, 700, { page: 1, pages: 1 });
+    if (key.startsWith('header')) top = Math.min(260, Math.max(top, EDGE + part.h + 6)); else bottom = Math.min(260, Math.max(bottom, EDGE + part.h + 6));
+  }
+  const draw = async starts => {
+    const pages = w.doc.getPages(); let num = 0, sec = -1;
+    for (let i = 0; i < pages.length; i++) {
+      let first = false; num++;
+      while (sec + 1 < starts.length && starts[sec + 1] <= i) { sec++; first = true; if (sections[sec]?.start != null) num = sections[sec].start; }
+      const s = sections[sec]; if (!s) continue;
+      const which = first && s.title ? 'first' : evenOdd && num % 2 === 0 ? 'even' : 'default';
+      for (const kind of ['header', 'footer']) {
+        const part = parts[s.refs[kind + ':' + which]]; if (!part?.h) continue;
+        await render(part, pages[i], kind === 'header' ? w.size[1] - EDGE : EDGE + part.h, { page: num, pages: pages.length });
+      }
+    }
+  };
+  return { sections, top, bottom, draw };
 }
 
-function runsOf(p) {
-  let text = '', bold = 0, chars = 0, size = 0, color = null, breakBefore = false;
+function paraInfo(w, p) {
+  const pPr = kid(p, W, 'pPr');
+  const id = attr(kid(pPr || p, W, 'pStyle'), W, 'val') || '', st = w.st.get(id || w.st.def);
+  const style = id.toLowerCase();
+  const jc = attr(kid(pPr || p, W, 'jc'), W, 'val') || st.jc;
+  const num = pPr && kid(pPr, W, 'numPr');
+  const list = !!num || /list|bullet/.test(style);
+  const align = jc === 'center' ? 'center' : (jc === 'right' || jc === 'end') ? 'right' : 'left';
+  const h = /^(title)$/.test(style) ? 24 : /heading1|^1$/.test(style) ? 18 : /heading2/.test(style) ? 15 : /heading[3-9]|subtitle/.test(style) ? 13 : 0;
+  const look = { size: 11, ...w.st.base, ...st.r };
+  if (h && !st.r.size) look.size = h;                      // heading with no size of its own
+  if (h && st.r.b === undefined && !st.r.size) look.b = true;
+  return { align, list, level: +(num && attr(kid(num, W, 'ilvl'), W, 'val')) || 0, h, look, tabs: tabsOf(pPr) || st.tabs, before: on(pPr && kid(pPr, W, 'pageBreakBefore')) === true };
+}
+
+/** Every piece of text in a paragraph with its own look. {pb:true} marks a page break, {tab:true} a tab. */
+function runsOf(w, p, look) {
+  const out = [], push = (t, o) => { if (t && !o.hide) out.push({ ...o, t: o.caps ? t.toUpperCase() : t }); };
+  let fld = null;                                          // page-number field being read
+  const value = code => { const m = /^\s*(PAGE|NUMPAGES|SECTIONPAGES)\b/i.exec(code); return m && w.hf ? String(m[1].toUpperCase() === 'PAGE' ? w.hf.page : w.hf.pages) : null; };
   for (const r of all(p, W, 'r')) {
-    const rPr = kid(r, W, 'rPr');
-    const b = rPr && kid(rPr, W, 'b') && attr(kid(rPr, W, 'b'), W, 'val') !== '0' && attr(kid(rPr, W, 'b'), W, 'val') !== 'false';
-    const sz = rPr && attr(kid(rPr, W, 'sz'), W, 'val');
-    const c = rPr && attr(kid(rPr, W, 'color'), W, 'val');
+    let up = r.parentNode, simple = null, skip = false;
+    for (; up && up !== p; up = up.parentNode) { if (up.localName === 'Fallback') skip = true; if (up.localName === 'fldSimple') simple = up; }
+    if (skip) continue;                                    // older-Word copy of the same text
+    const rPr = kid(r, W, 'rPr'), rs = rPr && attr(kid(rPr, W, 'rStyle'), W, 'val');
+    const o = { ...look, ...(rs ? w.st.get(rs).r : {}), ...rprOf(rPr) };
+    if (simple) { const v = value(attr(simple, W, 'instr') || ''); if (v !== null) { if (!simple._done || simple._done !== w.hf) { simple._done = w.hf; push(v, o); } continue; } }
     for (const n of r.childNodes) {
       if (n.namespaceURI !== W) continue;
-      let t = '';
-      if (n.localName === 't') t = n.textContent;
-      else if (n.localName === 'tab') t = '    ';
-      else if (n.localName === 'br') { if (attr(n, W, 'type') === 'page') { if (!text) breakBefore = true; } else t = '\n'; }
-      if (t) { text += t; chars += t.length; if (b) bold += t.length; if (sz && !size) size = sz / 2; if (c && /^[0-9a-f]{6}$/i.test(c) && !color) color = c; }
+      const k = n.localName;
+      if (k === 'fldChar') {
+        const t = attr(n, W, 'fldCharType');
+        if (t === 'begin') fld = { code: '', up: fld };
+        else if (t === 'separate' && fld) { fld.val = value(fld.code); if (fld.val !== null) push(fld.val, o); fld.shown = true; }
+        else if (t === 'end' && fld) { if (!fld.shown) { const v = value(fld.code); if (v !== null) push(v, o); } fld = fld.up; }
+        continue;
+      }
+      if (k === 'instrText') { if (fld) fld.code += n.textContent; continue; }
+      if (fld && fld.val != null) continue;                // the old number saved in the file
+      if (k === 't') push(n.textContent.replace(/[\r\n\t]+/g, ' '), o);
+      else if (k === 'tab') out.push({ ...o, t: '    ', tab: true });
+      else if (k === 'noBreakHyphen') push('-', o);
+      else if (k === 'cr') push('\n', o);
+      else if (k === 'br') { if (attr(n, W, 'type') === 'page') out.push({ pb: true }); else push('\n', o); }
     }
   }
-  return { text, bold: chars > 0 && bold / chars > 0.6, size, color, breakBefore };
+  return out;
 }
 
+const fontOf = (w, s) => w.f[s.b ? (s.i ? 'boldital' : 'bold') : s.i ? 'ital' : 'reg'];
+const drawSize = s => Math.max(5, Math.min(s.size || 11, 72)) * (s.va ? 0.65 : 1);
+/** Width of text the way it is drawn (letter by letter, no kerning), so mixed pieces line up. */
+function textW(w, font, t, size) {
+  w.cw ||= new Map(); let m = w.cw.get(font); if (!m) w.cw.set(font, m = new Map());
+  let sum = 0;
+  for (const ch of t) { let v = m.get(ch); if (v === undefined) m.set(ch, v = font.widthOfTextAtSize(ch, 1000) / 1000); sum += v; }
+  return sum * size;
+}
+
+/** Splits styled text into lines that fit. A word can change style halfway without being broken apart. */
+function richLines(w, segs, maxW, hang = 0) {
+  const lines = []; let line = [], x = 0, word = [], ww = 0;
+  const lineSize = l => Math.max(0, ...l.map(s => Math.max(5, Math.min(s.size || 11, 72))));
+  const endLine = last => {
+    while (line.length && !line[line.length - 1].t.trim()) line.pop();
+    const out = [];                                        // join neighbours with the same look, so text stays searchable
+    for (const s of line) { const q = out[out.length - 1]; if (q && q.k === s.k) { q.t += s.t; q.w += s.w; } else out.push({ ...s }); }
+    lines.push({ segs: out, w: out.reduce((a, s) => a + s.w, 0), size: lineSize(line) || last?.size || 11, x: lines.length ? hang : 0 });
+    line = []; x = 0;
+  };
+  const room = () => maxW - (lines.length ? hang : 0);
+  const endWord = () => {
+    if (!word.length) return;
+    if (x + ww > room() && line.some(s => s.t.trim())) endLine();
+    if (x + ww > room()) {                                 // one very long word: cut it
+      for (const s of word) for (const ch of s.t) {
+        const c = textW(w, s.f, ch, drawSize(s));
+        if (x + c > room() && line.length) endLine();
+        line.push({ ...s, t: ch, w: c }); x += c;
+      }
+    } else { line.push(...word); x += ww; }
+    word = []; ww = 0;
+  };
+  for (const s of segs) {
+    const f = fontOf(w, s), k = [s.b, s.i, s.u, s.s, s.size, s.color, s.bg, s.va].join('|');
+    for (const piece of s.t.split(/(\n| +)/)) {
+      if (!piece) continue;
+      if (piece === '\n') { endWord(); endLine(s); continue; }
+      const t = safeText(f, piece, w.cache), q = { ...s, t, f, k, w: textW(w, f, t, drawSize(s)) };
+      if (piece[0] === ' ') { endWord(); if (x || !lines.length) { line.push(q); x += q.w; } }
+      else { word.push(q); ww += q.w; }
+    }
+  }
+  endWord(); if (line.length || !lines.length) endLine(segs[segs.length - 1]);
+  return lines;
+}
+
+/** Draws one laid-out line with its baseline at y. */
+function drawLine(w, line, x, y, shade) {
+  const ink = PDFLib.rgb(0, 0, 0);
+  for (const s of line.segs) {
+    const size = drawSize(s), by = y + (s.va > 0 ? s.size * 0.33 : s.va < 0 ? -s.size * 0.12 : 0);
+    const back = s.bg || shade;
+    const color = hexOk(s.color) && !(light(s.color) && !(back && !light(back))) ? rgbHex(s.color) : back && !light(back) ? PDFLib.rgb(1, 1, 1) : ink;   // never pale text on white
+    if (s.bg) w.page.drawRectangle({ x, y: by - size * 0.22, width: s.w, height: size * 1.15, color: rgbHex(s.bg) });
+    w.page.drawText(s.t, { x, y: by, size, font: s.f, color });
+    const rule = dy => w.page.drawLine({ start: { x, y: by + dy }, end: { x: x + s.w, y: by + dy }, thickness: Math.max(0.5, size * 0.055), color });
+    if (s.u) rule(-size * 0.13);
+    if (s.s) rule(size * 0.27);
+    x += s.w;
+  }
+}
+const shift = (align, room) => align === 'center' ? room / 2 : align === 'right' ? room : 0;
+
 async function wordPara(w, zip, rl, p) {
-  const { style, align, list } = paraInfo(p);
-  const r = runsOf(p);
-  if (r.breakBefore || all(p, W, 'br').some(b => attr(b, W, 'type') === 'page' && !r.text)) { w.newPage(); }
+  const info = paraInfo(w, p), { align, list, level, h, look } = info;
+  const segs = runsOf(w, p, look);
+  if (info.before && !w.hf) w.newPage();
+  const parts = [[]];
+  for (const s of segs) { if (s.pb) { if (!w.hf) parts.push([]); } else parts[parts.length - 1].push(s); }
+  while (parts.length > 1 && !parts[0].some(s => s.t.trim())) { parts.shift(); w.newPage(); }   // break before the text
   // pictures in this paragraph
+  let pics = 0;
   for (const blip of all(p, A, 'blip')) {
+    pics++;
     const id = blip.getAttributeNS(R, 'embed'); if (!id || !rl[id]) continue;
     const img = await embedPic(w.doc, zip, resolve('word', rl[id])); if (!img) continue;
     const extent = p.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing', 'extent')[0];
     let iw = extent ? +extent.getAttribute('cx') / EMU : img.width * 0.75, ih = extent ? +extent.getAttribute('cy') / EMU : img.height * 0.75;
-    const scale = Math.min(1, w.width / iw, (w.size[1] - w.m * 2) / ih); iw *= scale; ih *= scale;
+    const scale = Math.min(1, w.width / iw, (w.hf ? 110 : w.size[1] - (w.top ?? w.m) - (w.bottom ?? w.m)) / ih); iw *= scale; ih *= scale;
     w.need(ih + 6); w.y -= ih;
-    const x = w.m + (align === 'center' ? (w.width - iw) / 2 : align === 'right' ? w.width - iw : 0);
-    w.page.drawImage(img, { x, y: w.y, width: iw, height: ih }); w.y -= 6;
+    w.page.drawImage(img, { x: w.m + shift(align, w.width - iw), y: w.y, width: iw, height: ih }); w.y -= 6;
   }
-  if (!r.text.trim()) { if (!all(p, A, 'blip').length) w.gap(8); return; }
-  const h = /^(title)$/.test(style) ? 24 : /heading1|^1$/.test(style) ? 18 : /heading2/.test(style) ? 15 : /heading[3-9]|subtitle/.test(style) ? 13 : 0;
-  const size = h || Math.max(7, Math.min(r.size || 11, 28));
-  const opts = { font: h || r.bold ? 'bold' : 'reg', size, align, after: h ? 8 : 6, color: r.color ? rgbHex(r.color) : undefined };
-  if (!opts.color) delete opts.color;
-  if (h) w.gap(4);
-  for (const [i, line] of r.text.split('\n').entries()) {
-    if (list) w.text((i ? '   ' : '•  ') + line, { ...opts, indent: 14 });
-    else w.text(line, { ...opts, after: i < r.text.split('\n').length - 1 ? 0 : opts.after });
+  for (const [n, part] of parts.entries()) {
+    if (n) w.newPage();
+    if (!part.some(s => s.t.trim())) { if (!pics && parts.length === 1) w.gap(8); continue; }
+    if (h) w.gap(4);
+    if (w.hf && part.some(s => s.tab) && tabLine(w, part, info.tabs)) continue;
+    const indent = list ? 14 + level * 18 : 0;
+    if (list && !n) part.unshift({ ...look, b: false, i: false, u: false, s: false, bg: null, t: '•  ' });
+    const hang = list ? textW(w, w.f.reg, '•  ', drawSize(look)) : 0;
+    for (const ln of richLines(w, part, w.width - indent, hang)) {
+      w.need(ln.size * 1.35); w.y -= ln.size;
+      drawLine(w, ln, w.m + indent + ln.x + shift(align, w.width - indent - ln.x - ln.w), w.y);
+      w.y -= ln.size * 0.35;
+    }
+    w.y -= w.hf ? 0 : h ? 8 : 6;
   }
 }
 
+/** Header/footer line with tabs: left part, middle part, right part. False if it doesn't fit on one line. */
+function tabLine(w, segs, stops) {
+  const cols = [[]];
+  for (const s of segs) { if (s.tab) cols.push([]); else cols[cols.length - 1].push(s); }
+  if (cols.length > 3) return false;
+  const kinds = stops?.length ? stops : ['center', 'right'];
+  const laid = cols.map((c, i) => ({ ln: c.length ? richLines(w, c, w.width) : [], al: i ? kinds[i - 1] || 'right' : 'left' }));
+  if (laid.some(c => c.ln.length > 1 || (c.al !== 'left' && c.al !== 'center' && c.al !== 'right' && c.al !== 'end'))) return false;
+  if (laid.reduce((a, c) => a + (c.ln[0]?.w || 0), 0) > w.width - 16) return false;
+  const size = Math.max(...laid.map(c => c.ln[0]?.size || 0)); w.y -= size;
+  for (const c of laid) if (c.ln[0]) drawLine(w, c.ln[0], w.m + shift(c.al === 'end' ? 'right' : c.al, w.width - c.ln[0].w), w.y);
+  w.y -= size * 0.35; return true;
+}
+
 function wordTable(w, tbl) {
-  const rows = kids(tbl, W, 'tr').map(tr => kids(tr, W, 'tc').map(tc => kids(tc, W, 'p').map(p => runsOf(p).text).join('\n')));
-  drawGrid(w, rows, 10, { header: false });
+  const rows = kids(tbl, W, 'tr').map(tr => kids(tr, W, 'tc').map(tc => {
+    const pr = kid(tc, W, 'tcPr'), fill = pr && attr(kid(pr, W, 'shd'), W, 'fill');
+    return { tc, span: +(pr && attr(kid(pr, W, 'gridSpan'), W, 'val')) || 1, fill: hexOk(fill) && !/^f{6}$/i.test(fill) ? fill : null };
+  }));
+  const n = Math.max(1, ...rows.map(r => r.reduce((a, c) => a + c.span, 0)));
+  const grid = kid(tbl, W, 'tblGrid'), g = grid ? kids(grid, W, 'gridCol').map(c => +attr(c, W, 'w') || 0) : [];
+  const total = g.reduce((a, b) => a + b, 0), ok = g.length === n && g.every(v => v > 0);
+  const cw = ok ? g.map(v => v / total * w.width) : Array(n).fill(w.width / n);
+  const tp = kid(tbl, W, 'tblPr'), tb = tp && kid(tp, W, 'tblBorders');
+  const lined = !w.hf || /grid/i.test((tp && attr(kid(tp, W, 'tblStyle'), W, 'val')) || '') || (!!tb && [...tb.children].some(b => !/^(nil|none)$/.test(attr(b, W, 'val') || '')));
+  const pad = 3, grey = PDFLib.rgb(0.55, 0.55, 0.55), tall = l => l.size * 1.25;
+  for (const row of rows) {
+    let col = 0;
+    const cells = row.map(c => {
+      const width = cw.slice(col, col += c.span).reduce((a, b) => a + b, 0), lines = [];
+      for (const p of blocks(c.tc)) {
+        if (p.localName !== 'p') continue;
+        const info = paraInfo(w, p), segs = runsOf(w, p, info.look).filter(s => !s.pb);
+        if (info.list && segs.length) segs.unshift({ ...info.look, t: '•  ' });
+        for (const ln of richLines(w, segs.length ? segs : [{ ...info.look, t: '' }], Math.max(10, width - pad * 2))) lines.push({ ...ln, align: info.align });
+      }
+      return { width, lines, fill: c.fill };
+    });
+    const high = c => c.lines.reduce((a, l) => a + tall(l), 0) + pad * 2;
+    const left = () => w.hf ? Infinity : w.y - (w.bottom ?? w.m), full = w.size[1] - (w.top ?? w.m) - (w.bottom ?? w.m);
+    let more = true;
+    if (Math.max(0, ...cells.map(high)) > left() && (Math.max(0, ...cells.map(high)) <= full || left() < 60)) w.newPage();
+    while (more) {                                         // a row taller than a page carries on to the next one
+      const space = left() - pad * 2;
+      const now = cells.map(c => { let h = 0, k = 0; while (k < c.lines.length && (h + tall(c.lines[k]) <= space || (!k && space > full - 20))) h += tall(c.lines[k++]); return c.lines.splice(0, k); });
+      const h = Math.max(...now.map(ls => ls.reduce((a, l) => a + tall(l), 0)), 0) + pad * 2;
+      let x = w.m;
+      cells.forEach((c, i) => {
+        if (c.fill) w.page.drawRectangle({ x, y: w.y - h, width: c.width, height: h, color: rgbHex(c.fill) });
+        if (lined) w.page.drawRectangle({ x, y: w.y - h, width: c.width, height: h, borderColor: grey, borderWidth: 0.6 });
+        let y = w.y - pad;
+        for (const ln of now[i]) { drawLine(w, ln, x + pad + shift(ln.align, c.width - pad * 2 - ln.w), y - ln.size + 1, c.fill); y -= tall(ln); }
+        x += c.width;
+      });
+      w.y -= h; more = cells.some(c => c.lines.length); if (more) w.newPage();
+    }
+  }
+  w.gap(w.hf ? 2 : 10);
 }
 
 /** Draws a table of text with wrapped cells, starting new pages as needed. */

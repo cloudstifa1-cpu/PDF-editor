@@ -38,14 +38,14 @@ export class Writer {
     const w = new Writer();
     w.doc = doc; w.size = size; w.m = margin;
     w.f = { reg: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold),
-      ital: await doc.embedFont(StandardFonts.HelveticaOblique) };
+      ital: await doc.embedFont(StandardFonts.HelveticaOblique), boldital: await doc.embedFont(StandardFonts.HelveticaBoldOblique) };
     w.cache = new Map();
     w.newPage();
     return w;
   }
   get width() { return this.size[0] - this.m * 2; }
-  newPage() { this.page = this.doc.addPage(this.size); this.y = this.size[1] - this.m; }
-  need(h) { if (this.y - h < this.m) this.newPage(); }
+  newPage() { this.page = this.doc.addPage(this.size); this.y = this.size[1] - (this.top ?? this.m); }
+  need(h) { if (this.y - h < (this.bottom ?? this.m)) this.newPage(); }
   gap(h) { this.y -= h; }
   text(str, { font = 'reg', size = 11, color = INK, align = 'left', indent = 0, lead = 1.35, after = 6 } = {}) {
     const f = this.f[font];
