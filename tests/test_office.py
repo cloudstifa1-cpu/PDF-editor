@@ -64,8 +64,8 @@ async def main():
               } return out; }""")
             p1 = pp[0]
             font = lambda word: next((t['f'] for t in p1 if word in t['s']), 'MISSING')
-            for word, want in (('Plain start', 'Helvetica'), ('boldword', 'Helvetica-Bold'), ('italicword', 'Helvetica-Oblique'), ('bothword', 'Helvetica-BoldOblique'),
-                               ('believ', 'Helvetica-Bold'), ('able, H', 'Helvetica'), ('boldinbullet', 'Helvetica-Bold'), ('cell plain', 'Helvetica'), ('boldcell', 'Helvetica-Bold')):
+            for word, want in (('Plain start', 'Times-Roman'), ('boldword', 'Times-Bold'), ('italicword', 'Times-Italic'), ('bothword', 'Times-BoldItalic'),
+                               ('believ', 'Times-Bold'), ('able, H', 'Times-Roman'), ('boldinbullet', 'Times-Bold'), ('cell plain', 'Times-Roman'), ('boldcell', 'Times-Bold')):
                 check(f'Word: "{word}" keeps its own style', font(word) == want, font(word))
             it = {k: next(t for t in p1 if k in t['s']) for k in ('bigword', 'blueword', 'un', 'believ', 'able, H', 'spancell', 'lastcell')}
             check('Word: bigger letters stay bigger', it['bigword']['h'] > it['blueword']['h'] * 1.5)
@@ -126,7 +126,7 @@ async def main():
             near = lambda a, b: abs(a - b) < 1
             check('Word table: all pictures in the cells are drawn', len(body) == 5, f'{len(body)} of 5')
             check('Word table: picture sizes and shape kept', any(near(i['w'], 100) and near(i['h'], 50) for i in body) and any(near(i['w'], 50) and near(i['h'], 100) for i in body) and any(near(i['w'], 40) and near(i['h'], 20) for i in body))
-            check('Word table: too-wide picture is shrunk to its cell', any(near(i['w'], 210) and near(i['h'], 105) for i in body), str([round(i['w']) for i in body]))
+            check('Word table: too-wide picture is shrunk to its cell', any(near(i['w'], 205.2) and near(i['h'], 102.6) for i in body), str([round(i['w']) for i in body]))
             cen = next(i for i in body if near(i['w'], 50)); check('Word table: centered picture is centered in its cell', near(cen['x'] + 25, 306 + 108))
             cap = next(i for i in body if near(i['w'], 100)); check('Word table: caption and picture keep their order', ty(g1, 'caption above') > cap['y'] + 49 and ty(g1, 'caption below') < cen['y'])
             check('Word table: table inside a table keeps its text', 'nestedone' in r['text'] and 'nestedtwo' in r['text'])
@@ -169,8 +169,29 @@ async def main():
             check('Word spacing: a blank line takes one line', 25 < Y('afterctx') - Y('afterblank') < 30, Y('afterctx') - Y('afterblank'))
             check('Word spacing: works in table cells', near(Y('cellB') - Y('cellC') - (Y('cellA') - Y('cellB')), 20 + (12 - 11) * 0.92), (Y('cellA') - Y('cellB'), Y('cellB') - Y('cellC')))
             n = sum(t['s'].startswith('story') for t in got[1])
-            check('Word spacing: a double-spaced page holds as many lines as Word', n in (22, 23), f'{n} lines')
+            check('Word spacing: a double-spaced page holds as many lines as Word', n == 23, f'{n} lines')
             check('Word spacing: no story lines lost', all(any(t['s'] == f'story line {i}' for q in got for t in q) for i in range(60)))
+
+            # fonts, spelled numbers, kept headings, no lone lines, columns, inner tables, table styles, repeated heading rows
+            r = await open_file('layout.docx')
+            pp = await pg.evaluate("""async () => { const { S } = await import('/js/app.js'), out = [];
+              for (let i = 1; i <= S.pdf.numPages; i++) { const p = await S.pdf.getPage(i); await p.getOperatorList();
+                out.push((await p.getTextContent()).items.filter(t => t.str.trim()).map(t => ({ s: t.str.trim(), x: t.transform[4], y: t.transform[5], f: p.commonObjs.get(t.fontName).name }))); }
+              return out; }""")
+            find = lambda w: next(((i, t) for i, q in enumerate(pp) for t in q if t['s'].startswith(w)), (None, None))
+            check('Word fonts: Times, Courier and Arial each keep their look', [find(x)[1]['f'] for x in ('timesword', 'courierword', 'arialword')] == ['Times-Roman', 'Courier', 'Helvetica'])
+            row = lambda w: ' '.join(t['s'] for t in pp[find(w)[0]] if abs(t['y'] - find(w)[1]['y']) < 1)
+            check('Word list: numbers spelled out', row('art two').startswith('Article Two.') and row('part two').startswith('Second part:'), row('art two') + ' / ' + row('part two'))
+            check('Word: heading moves with the text under it', find('KeptHeading')[0] == find('undertext')[0] == find('fill 43')[0] + 1)
+            wi = find('widowpara')[0]; more = [t for t in pp[wi + 1] if t['s'].startswith('token')]
+            check('Word: no lone line at a page end', len({round(t['y']) for t in pp[wi] if 'token' in t['s']}) >= 2 and len({round(t['y']) for t in more}) >= 2)
+            check('Word table: heading row repeats on each page', sum(any(t['s'] == 'REPEATHEAD' for t in q) for q in pp) == 2 and all(find(f'trow{i}')[1] for i in range(70)))
+            a, b_, c = (find(x)[1] for x in ('col 0', 'col 11', 'BELOWCOLS'))
+            check('Word columns: two even columns side by side', abs(a['y'] - b_['y']) < 1 and b_['x'] - a['x'] > 200, (a['x'], b_['x']))
+            check('Word columns: text after them starts below', c['y'] < min(t['y'] for t in pp[find('col 0')[0]] if t['s'].startswith('col')) and c['x'] == a['x'])
+            check('Word columns: three columns fill in order', len({round(t['x']) for t in pp[find('three 0')[0]]}) == 3 and all(find(f'three {i}')[1] for i in range(120)))
+            check('Word table: inner table keeps its grid', abs(find('in00')[1]['y'] - find('in01')[1]['y']) < 1 and find('in01')[1]['x'] > find('in00')[1]['x'] + 40 and find('in10')[1]['y'] < find('in00')[1]['y'])
+            check('Word table: style makes the heading row bold', find('r0c1')[1]['f'] == 'Times-Bold' and find('r1c1')[1]['f'] == 'Times-Roman', find('r0c1')[1]['f'])
 
             r = await open_file('sample.xlsx')
             check('Excel: sheet names and cells kept', all(s in r['text'] for s in ('Budget', 'Item', 'Cost', 'Paper', '12.5', 'Ink', 'printer')))
