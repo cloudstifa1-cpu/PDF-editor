@@ -6,7 +6,7 @@ What's missing compared with the best apps, and which app has it. Pick next step
 |---|---|
 | Exact layout when turning Word/Excel/PowerPoint into PDF (real fonts, text boxes, table styles, themes, charts, SmartArt) | Adobe Acrobat (Create PDF), Microsoft Office "Save as PDF" |
 | Non-Western letters (e.g. Chinese, Arabic, Greek) in converted files | Adobe Acrobat, Google Docs |
-| Word line spacing and space between paragraphs (now the same for every file, so page breaks can land differently) | Adobe Acrobat, Google Docs |
+| Word "keep with next" and no lone lines at the top or bottom of a page | Adobe Acrobat, Google Docs |
 | Newspaper-style columns in Word files (now one column) | Adobe Acrobat, Google Docs |
 | Word table inside a table keeps its own grid (now its text shows as plain lines) | Adobe Acrobat, Google Docs |
 | Word list numbers spelled out as words ("Article One" shows "Article 1") | Adobe Acrobat, Microsoft Word |

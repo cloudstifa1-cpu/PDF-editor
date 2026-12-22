@@ -44,7 +44,7 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 ## Build 4 — Open Word, Excel and PowerPoint (done)
 - 📂 Open now lists .docx, .xlsx, .xls, .csv and .pptx files as well as PDFs, like Adobe's app. Picking one turns it into a PDF on the device, then it opens like any PDF (mark up, sign, save, share).
 - Android app: "Open with" and "Share" also accept Word, Excel and PowerPoint files.
-- Word: headings, paragraphs, each word keeps its own bold/italic/underline/strike/color/size/highlight, headers and footers with page numbers, bullets, numbered lists (1. a) i. 1.1), indents, page size, direction and margins, tables (with pictures in the cells), pictures (PNG/JPG), page breaks.
+- Word: headings, paragraphs, each word keeps its own bold/italic/underline/strike/color/size/highlight, headers and footers with page numbers, bullets, numbered lists (1. a) i. 1.1), indents, line and paragraph spacing, page size, direction and margins, tables (with pictures in the cells), pictures (PNG/JPG), page breaks.
 - Excel / CSV: every sheet, with a grid and header row; wide sheets split across pages by column, header repeated.
 - PowerPoint: one landscape page per slide, with text boxes and pictures in their places.
 

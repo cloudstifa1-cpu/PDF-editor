@@ -150,6 +150,28 @@ async def main():
             check('Word paper: header fits the paper on each page', all(abs(at(i, 'HEADMID')['x'] / 2 + at(i, 'HEADMID')['r'] / 2 - c) < 2 for i, c in ((0, 342), (1, 396))))
             check('Word paper: nothing runs off the paper', all(0 <= t['x'] and t['r'] <= q['size'][0] and 0 < t['y'] < q['size'][1] for q in got for t in q['t']))
 
+            # line spacing and space between paragraphs
+            r = await open_file('spacing.docx')
+            got = await pg.evaluate("""async () => { const { S } = await import('/js/app.js'), out = [];
+              for (let i = 1; i <= S.pdf.numPages; i++) out.push((await (await S.pdf.getPage(i)).getTextContent()).items.filter(t => t.str.trim()).map(t => ({ s: t.str, y: t.transform[5] })));
+              return out; }""")
+            flat = got[0]
+            def step(word): i = next(i for i, t in enumerate(flat) if t['s'].startswith(word)); return flat[i]['y'] - flat[i + 1]['y'], flat[i + 1]['y'] - flat[i + 2]['y']
+            Y = lambda word: next(t['y'] for t in flat if t['s'].startswith(word))
+            near = lambda a, b: abs(a - b) < 0.6
+            one = 12 * 1.17
+            check('Word spacing: single', all(near(v, one) for v in step('single')), step('single'))
+            check('Word spacing: double is twice as far', all(near(v, one * 2) for v in step('double')), step('double'))
+            check('Word spacing: exact size', all(near(v, 30) for v in step('exactly')), step('exactly'))
+            check('Word spacing: "at least" never squeezes the letters', all(near(v, one) for v in step('atleast')), step('atleast'))
+            check('Word spacing: space after and before a paragraph add up', near(Y('gapA') - Y('gapB'), one + 30) and near(Y('gapB') - Y('gapC'), one), Y('gapA') - Y('gapB'))
+            check('Word spacing: no gap between list lines of the same style', near(Y('ctxA') - Y('ctxB'), one) and near(Y('ctxB') - Y('afterctx'), one + 15), Y('ctxA') - Y('ctxB'))
+            check('Word spacing: a blank line takes one line', 25 < Y('afterctx') - Y('afterblank') < 30, Y('afterctx') - Y('afterblank'))
+            check('Word spacing: works in table cells', near(Y('cellB') - Y('cellC') - (Y('cellA') - Y('cellB')), 20 + (12 - 11) * 0.92), (Y('cellA') - Y('cellB'), Y('cellB') - Y('cellC')))
+            n = sum(t['s'].startswith('story') for t in got[1])
+            check('Word spacing: a double-spaced page holds as many lines as Word', n in (22, 23), f'{n} lines')
+            check('Word spacing: no story lines lost', all(any(t['s'] == f'story line {i}' for q in got for t in q) for i in range(60)))
+
             r = await open_file('sample.xlsx')
             check('Excel: sheet names and cells kept', all(s in r['text'] for s in ('Budget', 'Item', 'Cost', 'Paper', '12.5', 'Ink', 'printer')))
             check('Excel: wide sheet split over pages, all 30 columns present', all(f'Column{i}' in r['text'] for i in (1, 15, 30)) and r['pages'] >= 3, f"{r['pages']} pages")
