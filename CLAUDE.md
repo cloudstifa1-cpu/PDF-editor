@@ -4,7 +4,7 @@ Read this first in any new chat. Update "Done" and "Next" at the end of every wo
 Raven works from an Android phone (2 GB RAM, Android 12) by voice and doesn't write code. Claude writes, tests, pushes.
 
 ## What it is
-PDF Editor: A private PDF app that runs in the browser on phones, desktops and laptops. Files never leave the device — no server, no uploads. Installable as an app (PWA) and works offline.
+PDF Editor: A private PDF app that runs in the browser on phones, desktops and laptops. Files stay on the device (no server, no uploads), except when the AI Assistant is used: then the document goes to the AI service the person picked. Installable as an app (PWA) and works offline.
 
 ## Rules
 - Add features, never remove existing ones (unless Raven says so).
@@ -37,6 +37,7 @@ Run `python3 .github/basic_checks.py` before pushing.
 - v4.8.0: Black out tool (`js/redact.js`: page rebuilt as a picture + safe invisible text, old objects deleted; every text reader must go through `openItems`/`openWords`), Compare two PDFs (`js/compare.js`), scans read automatically for Word/Excel export (`readScan`). Test `tests/test_redact_compare.py`.
 - v4.9.0: other alphabets (`js/letters.js`: real Noto fonts for Greek/Cyrillic/European in `vendor/letters/`, canvas pictures for the rest; draw text with `L.text`, measure with `L.ruler`, call `finish()`), old .doc/.ppt words (`js/oldoffice.js`), "Open with" for .doc/.ppt/.pdflock (Android manifest, web `file_handlers`), HEIC where the device can read it.
 - v5.0.0: Black out a word everywhere (`findWord`), edit a whole paragraph with re-wrapping (`paragraphAt`, `fitText` in `js/app.js`).
+- v5.1.0: type in form boxes on the page (`js/fields.js`: an answer is a mark `{type:'field'}` in `S.annots`, one per box name; `applyAnswers` writes it into the real box in `buildPdf`), Sign and Fill right after Move, Save in the top bar (`#btnSave`), honest AI wording on the opening screen. Test `tests/test_fill.py`, fixture `form.pdf`.
 - One Open button (top bar). Tool hints only on long press.
 - Signing: release APKs use the PRIVATE EverLife key (`everlife-pdf-editor.p12`, alias `everlife-pdf-editor`, cert SHA-256 E4:23:37:7C…BA:72). Never in the repo. Env: PDF_KEYSTORE, PDF_KEYSTORE_PASSWORD; CI secret PDF_KEYSTORE_B64. Raven keeps the backup. From v4.0 on; phones with 3.x must uninstall once. Old sideload key = debug only.
 - GitHub Actions blocked by a GitHub billing problem (Dec 2026): build the APK locally with `gradle --init-script` pointing at Google's Maven Central mirror (`maven-central.storage-download.googleapis.com/maven2`) + `google()`.

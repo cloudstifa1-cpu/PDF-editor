@@ -6,6 +6,7 @@ import { buildPdf } from './export.js';
 import { isOffice, officeToPdf, pdfName } from './office.js';
 import { initLock, openVault, isLockedFile, openLockedFile } from './vault.js';
 import { openForms } from './forms.js';
+import { loadFields, fieldAt, drawFields, openField, keepTyping } from './fields.js';
 import { openReader } from './reader.js';
 import { openOcr } from './ocr.js';
 import { openCreate } from './create.js';
@@ -88,6 +89,7 @@ async function closeDoc() {
   tabs.length = 0; active = -1;
   pagesEl.innerHTML = ''; $('#docName').textContent = 'No file open';
   $('#welcome').hidden = false; $('#tools').hidden = true; $('#pageInfo').hidden = true;
+  $('#btnSave').hidden = true; document.body.classList.remove('has-doc');
   setTool('hand'); updateUndo(); renderTabs();
   return true;
 }
@@ -109,6 +111,7 @@ document.addEventListener('pointerup', () => setTimeout(armBack, 0), true);
 document.addEventListener('click', () => setTimeout(armBack, 0), true);
 
 export async function loadBytes(bytes, name, { keepAnnots = false, newTab = false, password = null } = {}) {
+  keepTyping();
   busy('Opening…');
   try {
     let encrypted = !!password, pw = password;
@@ -122,13 +125,14 @@ export async function loadBytes(bytes, name, { keepAnnots = false, newTab = fals
     if (newTab && S.pdf && isDesktop()) { tabs[active] = snapshot(); active = tabs.length; tabs.push(null); }
     if (active < 0) { active = 0; tabs.push(null); }
     if (S.pdf) { S.pages.forEach(unrender); await S.pdf.destroy(); }
-    S.pdf = pdf;
+    S.pdf = pdf; S.hasForm = null;
     S.aiDoc = null;
     S.bytes = bytes; S.name = name; S.encrypted = encrypted; S.password = pw;
     if (!keepAnnots) { S.annots = []; S.ocr = {}; S.undo = []; S.dirty = false; S.chat = []; }
     S.selected = null;
     $('#docName').textContent = name;
     $('#welcome').hidden = true; $('#tools').hidden = false; $('#pageInfo').hidden = false;
+    $('#btnSave').hidden = false; document.body.classList.add('has-doc');
     pagesEl.innerHTML = '';
     S.pages = [];
     for (let i = 1; i <= S.pdf.numPages; i++) {
@@ -177,6 +181,7 @@ function unrender(p) {
 
 async function renderPage(p) {
   if (p.rendered || p.task) return;
+  if (!p.fields) loadFields(p).then(f => f.length && drawAnnots(p)).catch(e => { p.fields = []; console.warn('form boxes', e); });
   const cssW = p.el.clientWidth;
   let scale = (cssW / p.w) * DPR;
   const px = p.w * p.h * scale * scale;
@@ -287,6 +292,7 @@ export const pageAnnots = n => {
 
 export function drawAnnots(p) {
   p.svg.replaceChildren();
+  let black = null;   // form answers sit on top of everything except black boxes, same as in the saved file
   // OCR text is invisible in the saved file; show a faint marker so the user knows it exists
   for (const a of pageAnnots(p.num)) {
     let g;
@@ -310,7 +316,10 @@ export function drawAnnots(p) {
       });
     }
     if (g) p.svg.appendChild(g);
+    if (a.type === 'redact') black ||= g;
   }
+  const boxes = drawFields(p);
+  if (boxes) p.svg.insertBefore(boxes, black);
 }
 const redrawPage = n => drawAnnots(S.pages[n - 1]);
 
@@ -335,11 +344,27 @@ export function addAnnots(list) {
   new Set(list.map(a => a.page)).forEach(redrawPage);
 }
 
+/** Keeps an answer typed in a form box (js/fields.js). One answer per box name; every box that shares the name shows it. */
+export function setAnswer(a) {
+  pushUndo();
+  S.annots = S.annots.filter(b => b.type !== 'field' || b.name !== a.name);
+  S.annots.push({ type: 'field', id: nextId++, ...a });
+  S.pages.forEach(p => p.fields?.length && drawAnnots(p));
+}
+/** The full list (js/forms.js) wrote the answers into the file, so the ones waiting here, and in Undo, are done. */
+export function dropAnswers() {
+  const rest = list => list.filter(a => a.type !== 'field');
+  S.annots = rest(S.annots);
+  S.undo = S.undo.map(u => JSON.stringify(rest(JSON.parse(u)))).filter((u, i, all) => u !== (all[i + 1] ?? JSON.stringify(S.annots)));
+}
+
 /* ---------------- Tools ---------------- */
 
 const DRAG_TOOLS = new Set(['select', 'highlight', 'pen', 'whiteout', 'redact']);
 const HINTS = {
-  hand: 'Move: scroll and read.',
+  hand: 'Move: scroll and read. Tap a form box to fill it in.',
+  sign: 'Tap the page to put your signature there.',
+  fill: 'Tap a form box to type in it. Tap Fill again for a list of every box.',
   select: 'Tap a mark to edit or delete it. Drag to move it.',
   highlight: 'Drag over text to highlight. Tap Highlight again for colors.',
   pen: 'Draw with your finger. Tap Draw again for color and size.',
@@ -354,6 +379,7 @@ function setTool(tool) {
   S.tool = tool; S.pending = null;
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
   document.body.classList.toggle('drawing', DRAG_TOOLS.has(tool));
+  document.body.classList.toggle('filling', tool === 'fill');
   if (tool !== 'select' && S.selected) { const a = byId(S.selected); S.selected = null; if (a) redrawPage(a.page); }
 }
 
@@ -381,8 +407,10 @@ $('#tools').addEventListener('click', async e => {
   if (longPressed) { longPressed = false; return; }   // long press only explains the tool
   const tool = b.dataset.tool;
   if (tool === S.tool && ['highlight', 'pen', 'text'].includes(tool)) return styleSheet(tool);
+  if (tool === 'fill' && S.tool === 'fill' && S.hasForm) return openForms();
   setTool(tool);
-  if (tool === 'sign') {
+  if (tool === 'fill') startFill();
+  else if (tool === 'sign') {
     const sig = await chooseSignature();
     if (!sig) return setTool('hand');
     S.pending = sig; toast('Tap where to place your signature.');
@@ -401,6 +429,20 @@ $('#fileImg').addEventListener('change', async e => {
   S.pending = { dataUrl: r.dataUrl, w: r.w, h: r.h };
   toast('Tap where to place the image.');
 });
+
+/** Fill: go to the first form box, or let a tap type anywhere when the PDF has none. */
+async function startFill() {
+  const pdf = S.pdf; let first = null;
+  for (const p of S.pages) {
+    const n = await loadFields(p).then(f => f.length, () => 0);
+    if (S.pdf !== pdf) return;
+    if (n) { drawAnnots(p); first = p; break; }
+  }
+  S.hasForm = !!first;
+  if (S.tool !== 'fill') return;
+  toast(first ? 'Tap a blue box to type in it.' : 'This PDF has no form boxes. Tap anywhere on the page to type.', 3500);
+  if (first && !S.pages[(S.current || 1) - 1].fields?.length) first.el.scrollIntoView();
+}
 
 function styleSheet(tool) {
   const st = S.style;
@@ -509,8 +551,10 @@ function wireOverlay(p) {
   // Tap tools use click so the page can still scroll with those tools on.
   svg.addEventListener('click', e => {
     const [x, y] = ptOf(e, p);
-    if (S.tool === 'note') noteSheet({ page: p.num, x, y });
-    else if (S.tool === 'text') textSheet({ page: p.num, x, y, size: S.style.textSize, color: S.style.text, text: '' });
+    const f = (S.tool === 'hand' || S.tool === 'fill') && !S.pinching && fieldAt(p, x, y);
+    if (f) openField(p, f);
+    else if (S.tool === 'note') noteSheet({ page: p.num, x, y });
+    else if (S.tool === 'text' || (S.tool === 'fill' && S.hasForm === false)) textSheet({ page: p.num, x, y, size: S.style.textSize, color: S.style.text, text: '' });
     else if (S.tool === 'edittext') editTextAt(p, x, y);
     else if ((S.tool === 'sign' || S.tool === 'image') && S.pending) {
       const im = S.pending;
@@ -683,6 +727,7 @@ function fitText(text, size, width, high) {
 const outName = () => S.name.replace(/\.pdf$/i, '') + (S.dirty ? '-edited' : '') + '.pdf';
 
 async function getOutput() {
+  keepTyping();
   if (!S.pdf) { toast('Open a PDF first.'); return null; }
   busy('Building PDF…');
   try { return await buildPdf(S); }

@@ -3,6 +3,7 @@ import { dataUrlToBytes } from './ui.js';
 import { pageAnnots } from './app.js';
 import { removeHidden } from './redact.js';
 import { Letters } from './letters.js';
+import { applyAnswers } from './fields.js';
 
 const hex = h => {
   const n = parseInt(h.slice(1), 16);
@@ -100,5 +101,6 @@ export async function buildPdf(S) {
     }
   }
   await L.finish();
+  await applyAnswers(doc, S.annots);
   return await removeHidden(await doc.save());   // black boxes: take the words out for real
 }

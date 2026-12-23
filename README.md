@@ -1,6 +1,6 @@
 # PDF Editor
 
-A private PDF app that runs in the browser on phones, desktops and laptops. Files never leave the device — no server, no uploads. Installable as an app (PWA) and works offline.
+A private PDF app that runs in the browser on phones, desktops and laptops. Files stay on the device (no server, no uploads), with one exception: the AI Assistant sends the open document to the AI service you picked, only when you use it. Installable as an app (PWA) and works offline.
 
 ## Build 1 (done)
 - Open and read PDFs (pages load as you scroll, to save memory on low-RAM phones), zoom, go to page
@@ -90,6 +90,11 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 - Black out: words under a black box are really removed from the saved file.
 - Compare two PDFs: list of words added and taken out, plus a side-by-side report.
 - Export to Word or Excel reads scanned pages by itself.
+
+## Build 8 — Fill forms on the page (done)
+- Tap a form box on the page and type. Check marks, round buttons, drop-down lists and signature boxes work with a tap too. Enter goes to the next box.
+- Sign and Fill sit right after Move. Fill on a PDF with no form boxes lets you tap anywhere and type. Tap Fill twice for the full list of boxes.
+- Save button at the top while a PDF is open.
 
 ## Build 7 — More files and alphabets (done)
 - Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
