@@ -171,11 +171,12 @@ export async function openField(p, f) {
 /* ---------------- For the AI Assistant ---------------- */
 
 /** The printed words that belong to a box: beside it, or right above it. */
-function wordsBy(f, words) {
+function wordsBy(f, words, title = false) {   // title = the words in front of a row of choices, like "Size"
   const mid = f.y + f.h / 2, level = w => f.multi ? w.y < f.y + f.h && w.y + w.h > f.y : w.y - 3 < mid && w.y + w.h + 3 > mid;   // beside a tall box, the label is often at its top
   const near = (list, gap, most) => list.map(w => [gap(w), w.str]).filter(([d]) => d > -4 && d < most).sort((a, b) => a[0] - b[0])[0]?.[1];
   const left = () => near(words.filter(level), w => f.x - w.x - w.w, 250), right = () => near(words.filter(level), w => w.x - f.x - f.w, 40);
   const above = () => near(words.filter(w => w.x < f.x + f.w && w.x + w.w > f.x), w => f.y - w.y - w.h, 25);
+  if (title) return (left() || '').trim().replace(/\s*[:_.]+$/, '');
   const t = f.kind === 'check' || f.kind === 'radio' ? right() || left() : left() || above();
   return (t || '').trim().replace(/\s*[:_.]+$/, '');
 }
@@ -208,7 +209,7 @@ async function listBoxes(hidden) {
     const words = openItems(p, (p.text || await p.page.getTextContent()).items).filter(i => i.str?.trim()).map(i => ({ str: i.str, ...placeOf(p.vp, i) }));
     for (const f of all) {
       if (!seen.has(f.name)) seen.set(f.name, { page: p.num, boxes: [] });
-      seen.get(f.name).boxes.push({ f, by: wordsBy(f, words) });
+      seen.get(f.name).boxes.push({ f, by: wordsBy(f, words), title: f.kind === 'radio' ? wordsBy(f, words, true) : '' });
     }
   }
   const list = [];
@@ -218,7 +219,7 @@ async function listBoxes(hidden) {
     const says = safe(f.says) ? f.says : '', own = says || by || (safe(name.replace(/[_.-]/g, ' ')) ? name.split('.').pop() : 'a box');
     let label = own, value;
     if (f.kind === 'radio') {
-      const opts = [...new Set(boxes.map(b => b.by || b.f.on))]; label = (says ? says + ', ' : '') + opts.join(' / ');
+      const opts = [...new Set(boxes.map(b => b.by || b.f.on))]; const title = boxes[0].title; label = (says ? says + ', ' : title && !opts.includes(title) ? title + ': ' : '') + opts.join(' / ');
       const on = boxes.find(b => b.f.on === v); value = on ? on.by || on.f.on : '(nothing picked)';
     } else if (f.kind === 'check') {   // several check boxes can share one name
       const on = boxes.filter(b => b.f.on === v); value = boxes.length > 1 && on.length ? 'checked: ' + on[0].by : on.length ? 'checked' : 'not checked';

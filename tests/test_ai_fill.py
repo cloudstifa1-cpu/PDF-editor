@@ -35,6 +35,8 @@ try:
             g = start('form.pdf'); reply[0] = answer(Full_name='Raven Ashley', Notes='Line one\nLine two', agree=True, Small='Large', State='texas', Code='12345')
             tell(g, 'My name is Raven Ashley and I live in Texas'); req = json.dumps(sent[-1], ensure_ascii=False)
             check('what you said, the form and its boxes are sent', 'I live in Texas' in req and 'Full name' in req and 'Oklahoma' in req)
+            check('choices are named by the words in front of them', 'Size: Small / Large' in req, req.split('BOXES:')[1][:700])
+            check('the AI is asked to answer quickly', 'thinking' in req.lower())
             check('locked and signature boxes are not offered to the AI', not re.search(r'"label": ?\\?"(Office use|Sign here)', req.split('BOXES:')[1]), req.split('BOXES:')[1][:600])
             rows = g.locator('#sheet .fill-row'); t = g.inner_text('#sheet')
             check('the check list shows what will go in, and what is there now', 'Full name' in t and 'Old Name' in t and rows.count() == 5, (rows.count(), t))
@@ -60,6 +62,27 @@ try:
             o = g.locator('.page').first.bounding_box(); k = o['width'] / 612; g.click('.tool[data-tool="redact"]'); g.mouse.move(o['x'] + 190 * k, o['y'] + 228 * k); g.mouse.down(); g.mouse.move(o['x'] + 410 * k, o['y'] + 256 * k); g.mouse.up(); g.click('.tool[data-tool="hand"]')
             tell(g, 'x'); req = json.dumps(sent[-1]); check('blacked-out boxes are never offered or sent', 'OLDBANK' not in req and 'Bank' not in req.split('BOXES:')[1], req.split('BOXES:')[1][:500])
             g.click('#sheet #putIn'); v = values(save(g, 'b.pdf')) or {}; g.wait_for_timeout(200)
+
+            # slow AI: moves on to a quicker one, and can always be stopped
+            stuck, tried = {'gemini-3.8-flash'}, []
+            def slow(r):
+                u = r.request.url
+                if 'streamGenerate' not in u: return r.fulfill(json={'models': [{'name': 'models/' + m, 'supportedGenerationMethods': ['generateContent']} for m in ('gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite')]})
+                m = re.search(r'models/([^:]+):', u)[1]; tried.append(m)
+                if 'all' in stuck or m in stuck: return   # never answers
+                if 'old' in stuck and 'thinking' in r.request.post_data.lower(): return r.fulfill(status=400, json={'error': {'message': 'Unknown name thinkingLevel'}})
+                fake(r)
+            def begin():
+                g = start('form.pdf'); g.route('https://generativelanguage.googleapis.com/**', slow); tried.clear(); g.click('#btnAI'); g.click('#sheet #aiFill'); g.fill('#sheet #details', 'x'); g.clock.install(); g.click('#sheet #go'); g.wait_for_timeout(400); return g
+            reply[0] = answer(Full_name='Raven Ashley'); g = begin(); g.clock.run_for(12000)
+            check('it counts the seconds while you wait', re.search(r'\b1[0-3]\b', g.inner_text('#busyText')), g.inner_text('#busyText'))
+            g.clock.run_for(40000); g.wait_for_selector('#sheet #putIn'); check('a slow AI is swapped for the quickest one', tried == ['gemini-3.8-flash', 'gemini-3.5-flash-lite'], tried)
+            stuck = {'all'}; g = begin(); g.click('#busyStop'); g.wait_for_timeout(300)
+            check('Stop goes back with your words still there', not g.locator('#busy').is_visible() and g.input_value('#sheet #details') == 'x' and g.locator('#sheet #go').is_enabled())
+            g.click('#sheet #go'); g.wait_for_timeout(300)
+            for _ in range(8): g.clock.run_for(45000); g.wait_for_timeout(120)
+            check('it gives up by itself and says so', not g.locator('#busy').is_visible() and len(tried) <= 5, (g.inner_text('#busyText'), tried)); check('no page errors when stopping', not g.errs, g.errs)
+            stuck = {'old'}; g = begin(); g.wait_for_selector('#sheet #putIn'); check('AIs without the quick setting still work', len(tried) == 2, tried)
 
             g = start('choice.pdf'); reply[0] = answer(State='Texas'); tell(g, 'Texas'); g.click('#sheet #putIn'); v = values(save(g, 'c.pdf')); check("a list keeps the PDF's own value", v['state'] in ('TX', ['TX']), v)
             g = start('new.pdf'); g.click('#btnAI'); g.wait_for_timeout(500); check('a PDF without form boxes has no fill button', not g.locator('#sheet #aiFill').is_visible())

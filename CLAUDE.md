@@ -16,7 +16,7 @@ PDF Editor: A private PDF app that runs in the browser on phones, desktops and l
 - This repo is public on purpose. Don't make it private.
 
 ## Website (iPhone testers)
-Cloudflare Workers project `pdf-editor` → https://pdf-editor.cloudstifa1.workers.dev/ (auto-deploys from `Main`). `wrangler.jsonc` + `.assetsignore` keep the signing key, notes and tests off the site. iPhone: Safari → Share → Add to Home Screen. Test: `tests/test_iphone.py` (WebKit).
+Cloudflare Workers project `pdf-editor` → https://pdf-editor.cloudstifa1.workers.dev/ (auto-deploys from `Main`). `wrangler.jsonc` + `.assetsignore` keep the signing key, notes and tests off the site. iPhone: Safari → Share → Add to Home Screen. Test: `tests/test_iphone.py` (WebKit). If WebKit crashes at once, run it with `GALLIUM_DRIVER=softpipe`.
 
 ## How builds work
 Push to `Main` (capital M; the lowercase `main` branch is an old copy) → GitHub Actions runs the tests and builds the APK, then puts it on the **"latest" release** (Releases → latest → download the APK on the phone).
@@ -44,6 +44,7 @@ Run `python3 .github/basic_checks.py` before pushing.
 - v5.5.0: words under White-out and Edit text covers are removed from the saved file (`js/takeout.js` `takeOut`, first step of `buildPdf`: rewrites the page's text instructions; pictures and fonts it can't measure → `asPicture`; a second pass with pdf.js double-checks). Edit text covers carry `words: true`. Test `tests/test_takeout.py`, fixture `covered.pdf`.
 - v5.6.0: AI fills in form boxes: AI Assistant → "Fill in the form" (`openFill`/`checkFill` in `js/ai.js`, `boxesToFill` in `js/fields.js` checks each suggestion). Nothing goes in until "Put in form"; one Undo (`setAnswer(...list)`). Test `tests/test_ai_fill.py`.
 - v5.6.1: when the chosen AI model is retired (404), `findModel` in `js/ai.js` tries the others and remembers the one that works. No red letters on buttons, bright hint words. Test `tests/test_ai_model.py`.
+- v5.6.2: AI waits have a limit (`fetchFor`, code `SLOW`): form filling asks for low thinking, after 45 s it moves to a flash-lite model, shows seconds and a Stop button (`busy(text, onStop)`). Raven tried AI form filling on the phone with a real Gemini key: it worked. Tests in `tests/test_ai_fill.py`.
 - One Open button (top bar). Tool hints only on long press.
 - Signing: release APKs use the PRIVATE EverLife key (`everlife-pdf-editor.p12`, alias `everlife-pdf-editor`, cert SHA-256 E4:23:37:7C…BA:72). Never in the repo. Env: PDF_KEYSTORE, PDF_KEYSTORE_PASSWORD; CI secret PDF_KEYSTORE_B64. Raven keeps the backup. From v4.0 on; phones with 3.x must uninstall once. Old sideload key = debug only.
 - GitHub Actions blocked by a GitHub billing problem (Dec 2026): build the APK locally with `gradle --init-script` pointing at Google's Maven Central mirror (`maven-central.storage-download.googleapis.com/maven2`) + `google()`.

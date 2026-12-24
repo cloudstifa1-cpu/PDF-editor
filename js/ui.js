@@ -9,9 +9,11 @@ export function toast(msg, ms = 2600) {
   toastTimer = setTimeout(() => (t.hidden = true), ms);
 }
 
-export function busy(text) {
+/** Shows or hides the waiting screen. With onStop it also gets a Stop button. */
+export function busy(text, onStop) {
   $('#busy').hidden = !text;
   if (text) $('#busyText').textContent = text;
+  $('#busyStop').hidden = !text || !onStop; $('#busyStop').onclick = onStop || null;
 }
 
 let onSheetClose = null;

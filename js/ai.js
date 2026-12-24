@@ -53,11 +53,23 @@ async function friendlyError(res, p) {
 }
 
 /** Reads a streamed (server-sent events) reply and passes each piece of text to onText. */
+const SLOW = 598;   // our own code for "no answer in time"
+/** fetch that gives up after a while, or when Stop is tapped. The time only counts until the answer starts. */
+async function fetchFor(ms, url, opts, stop) {
+  const c = new AbortController(), end = () => c.abort(); let late = false;
+  if (stop?.aborted) throw new Error('STOPPED');
+  stop?.addEventListener('abort', end); const t = setTimeout(() => { late = true; end(); }, ms);
+  try { return await fetch(url, { ...opts, signal: c.signal }); }
+  catch (e) { if (stop?.aborted) throw new Error('STOPPED'); if (late) return { ok: false, status: SLOW, json: async () => ({}) }; throw e; }
+  finally { clearTimeout(t); }
+}
+
 async function readStream(res, pick, onText) {
   const reader = res.body.getReader(), dec = new TextDecoder();
   let buf = '', full = '';
   for (;;) {
-    const { done, value } = await reader.read();
+    let t; const { done, value } = await Promise.race([reader.read(), new Promise((_, no) => { t = setTimeout(() => { no(new Error('The AI stopped in the middle of its answer. Try again.')); reader.cancel().catch(() => {}); }, 90000); })])
+      .catch(e => { throw e.name === 'AbortError' ? new Error('STOPPED') : e; }).finally(() => clearTimeout(t));
     if (done) break;
     buf += dec.decode(value, { stream: true });
     let i;
@@ -92,7 +104,7 @@ async function findModel(p, key, gone, call) {
  * Sends a conversation. docParts = [{text}|{image: base64jpeg}] given once at the start.
  * messages = [{role:'user'|'assistant', text}]
  */
-async function send({ system, docParts = [], messages, onText, maxTokens = 4096 }) {
+async function send({ system, docParts = [], messages, onText, maxTokens = 4096, quick = false, stop }) {   // quick = little thinking, short waits
   const { p, key, model } = cfg();
   if (!key) throw new Error('NOKEY');
   if (p === 'gemini') {
@@ -102,29 +114,34 @@ async function send({ system, docParts = [], messages, onText, maxTokens = 4096 
       contents.push({ role: 'model', parts: [{ text: 'I have read the document. What would you like to know?' }] });
     }
     messages.forEach(m => contents.push({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] }));
-    const body = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents });
-    const call = m => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body });
+    const plain = { systemInstruction: { parts: [{ text: system }] }, contents }, began = Date.now(); let wait = quick ? 45000 : 90000;
+    const think = m => !quick || !/gemini-([3-9]|\d\d)/.test(m) ? {} : { generationConfig: { thinkingConfig: { thinkingLevel: 'low' } } };
+    const ask = (m, extra) => fetchFor(wait, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:streamGenerateContent?alt=sse`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ ...plain, ...extra }) }, stop);
+    const call = async m => { const extra = think(m), res = await ask(m, extra); return res.status === 400 && extra.generationConfig ? ask(m, {}) : res; };
     // Free Gemini models are often overloaded: wait and retry, then try other Gemini models (each has its own free limit).
-    const busy = s => s === 429 || s === 500 || s === 503 || s === 529;
+    const busy = s => s === 429 || s === 500 || s === 503 || s === 529 || s === SLOW;
     let res = await call(model), used = model, swapped = false;
     if (res.status === 404) { const f = await findModel(p, key, model, call); if (f) { res = f.res; used = f.m; swapped = true; } }
-    if (busy(res.status) && res.status !== 429) { await new Promise(r => setTimeout(r, 2500)); res = await call(used); }
+    if (busy(res.status) && res.status !== 429 && res.status !== SLOW) { await new Promise(r => setTimeout(r, 2500)); res = await call(used); }
     if (busy(res.status)) {
       let list = [];
       try { list = JSON.parse(ls.get('models.gemini') || 'null') || await listModels('gemini', key); ls.set('models.gemini', JSON.stringify(list.slice(0, 30))); } catch {}
-      const others = [...list.filter(n => /flash/.test(n) && n !== model), ...list.filter(n => /pro/.test(n) && n !== model)].slice(0, 4);
+      const slow = res.status === SLOW, first = used, lite = slow ? list.filter(n => /flash-lite/.test(n) && !/preview|exp/.test(n)) : [];   // too slow: the smallest one answers fastest
+      const others = [...new Set([...lite, ...list.filter(n => /flash/.test(n)), ...(slow ? [] : list.filter(n => /pro/.test(n)))])].filter(n => n !== model && n !== first).slice(0, slow ? 2 : 4);
       for (const m of others) {
+        if (Date.now() - began > 150000) break;
         onText?.(`(${model} is busy — trying ${m}…)`);
         res = await call(m); used = m;
         if (!busy(res.status) && res.status !== 404) break;
       }
     }
     if (!res.ok) {
+      if (res.status === SLOW) throw new Error('The AI is taking too long right now. Try again in a minute.');
       if (busy(res.status)) throw new Error('Google\'s free Gemini models are all busy right now. Wait a minute and tap Send again.');
       throw new Error(await friendlyError(res, p));
     }
-    if (used !== model && !swapped) toast(`${model} was busy, so ${used} answered.`, 4000);
+    if (used !== model && !swapped) toast(`${model} was busy or slow, so ${used} answered.`, 4000);
     return readStream(res, j => (j.candidates?.[0]?.content?.parts || []).filter(x => !x.thought).map(x => x.text || '').join(''), onText);
   }
   const msgs = [];
@@ -135,13 +152,14 @@ async function send({ system, docParts = [], messages, onText, maxTokens = 4096 
     msgs.push({ role: 'assistant', content: 'I have read the document. What would you like to know?' });
   }
   messages.forEach(m => msgs.push({ role: m.role, content: m.text }));
-  const call = m => fetch('https://api.anthropic.com/v1/messages', {
+  const call = m => fetchFor(quick ? 90000 : 120000, 'https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
     body: JSON.stringify({ model: m, max_tokens: maxTokens, system, messages: msgs, stream: true }),
-  });
+  }, stop);
   let res = await call(model);
   if (res.status === 404) res = (await findModel(p, key, model, call))?.res || res;
+  if (res.status === SLOW) throw new Error('The AI is taking too long right now. Try again in a minute.');
   if (!res.ok) throw new Error(await friendlyError(res, p));
   return readStream(res, j => j.type === 'content_block_delta' && j.delta?.type === 'text_delta' ? j.delta.text : '', onText);
 }
@@ -346,15 +364,16 @@ function openFill(said = '') {
   $('#cancel', body).onclick = closeSheet;
   $('#go', body).onclick = async () => {
     const words = box.value.trim(); if (!words) return toast('Tell it your details first.');
-    $('#go', body).disabled = true; const pdf = S.pdf;
+    $('#go', body).disabled = true; const pdf = S.pdf, stop = new AbortController(), began = Date.now(); let tick;
     try {
       const doc = await docParts(), boxes = await boxesToFill(await hiddenSpots());
-      busy('Working out the answers…');
-      const reply = await send({ system: FILLER, docParts: doc, maxTokens: 8192, messages: [{ role: 'user',
+      const show = () => busy(`Working out the answers… ${Math.round((Date.now() - began) / 1000)} seconds`, () => stop.abort());
+      show(); tick = setInterval(show, 1000);
+      const reply = await send({ system: FILLER, docParts: doc, maxTokens: 8192, quick: true, stop: stop.signal, messages: [{ role: 'user',
         text: `Today is ${new Date().toLocaleDateString('en-US', { dateStyle: 'full' })}.\nBOXES:${JSON.stringify(boxes.map(b => b.info))}\nWhat the user told you:\n${words}` }] });
-      busy(false); if (S.pdf !== pdf) return;   // another file was opened meanwhile
+      clearInterval(tick); busy(false); if (S.pdf !== pdf) return;   // another file was opened meanwhile
       checkFill(boxes, readAnswers(reply), words);
-    } catch (e) { busy(false); $('#go', body).disabled = false; toast(e.message === 'NOKEY' ? 'Add your key in ⚙ Settings.' : e.message, 6000); }
+    } catch (e) { clearInterval(tick); busy(false); $('#go', body).disabled = false; if (e.message !== 'STOPPED') toast(e.message === 'NOKEY' ? 'Add your key in ⚙ Settings.' : e.message, 6000); }
   };
 }
 
