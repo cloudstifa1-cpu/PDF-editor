@@ -23,6 +23,20 @@ export function openItems(P, items) {
 }
 export const openWords = (n, words) => { const boxes = boxesOn(n); return boxes.length ? (words || []).filter(w => !boxes.some(b => touch(w, b))) : words; };
 
+/** Drops everything nothing points to any more (old page text and pictures would still be inside the file). */
+export function dropUnused(doc) {
+  const { PDFArray, PDFDict, PDFRef } = PDFLib, ctx = doc.context;
+  const seen = new Set(), todo = Object.values(ctx.trailerInfo).filter(Boolean);
+  while (todo.length) {
+    const o = todo.pop();
+    if (o instanceof PDFRef) { const id = o.toString(); if (!seen.has(id)) { seen.add(id); const v = ctx.lookup(o); if (v) todo.push(v); } }
+    else if (o instanceof PDFArray) todo.push(...o.asArray());
+    else if (o instanceof PDFDict) todo.push(...o.values());
+    else if (o?.dict instanceof PDFDict) todo.push(...o.dict.values());
+  }
+  for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref.toString())) ctx.delete(ref);
+}
+
 /** Takes the finished PDF and rebuilds every page that has black boxes, then throws away all the old data. */
 export async function removeHidden(bytes) {
   const { PDFDocument, PDFName, PDFArray, PDFDict, PDFRef, PDFPage, StandardFonts, degrees } = PDFLib, N = s => PDFName.of(s);
@@ -71,16 +85,7 @@ export async function removeHidden(bytes) {
   for (const pg of doc.getPages()) for (const k of ['StructParents', 'PieceInfo', 'Metadata', 'Thumb']) pg.node.delete(N(k));
   const info = ctx.trailerInfo.Info && ctx.lookup(ctx.trailerInfo.Info); if (info instanceof PDFDict) for (const k of ['Title', 'Subject', 'Keywords', 'Author']) info.delete(N(k));
   await doc.flush();
-  // drop everything nothing points to any more (the old page text and pictures)
-  const seen = new Set(), todo = Object.values(ctx.trailerInfo).filter(Boolean);
-  while (todo.length) {
-    const o = todo.pop();
-    if (o instanceof PDFRef) { const id = o.toString(); if (!seen.has(id)) { seen.add(id); const v = ctx.lookup(o); if (v) todo.push(v); } }
-    else if (o instanceof PDFArray) todo.push(...o.asArray());
-    else if (o instanceof PDFDict) todo.push(...o.values());
-    else if (o?.dict instanceof PDFDict) todo.push(...o.dict.values());
-  }
-  for (const [ref] of ctx.enumerateIndirectObjects()) if (!seen.has(ref.toString())) ctx.delete(ref);
+  dropUnused(doc);
   return await doc.save({ updateFieldAppearances: false });
 }
 

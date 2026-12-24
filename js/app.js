@@ -680,11 +680,11 @@ async function editTextAt(p, x, y) {
     toast(S.ocr[p.num] ? 'No text there. Try tapping right on a word.' : 'No text there. If this page is a scanned photo, run OCR first (⋮ menu).', 3500);
     return;
   }
-  const cover = { type: 'whiteout', page: p.num, x: hit.x - 1, y: hit.base - hit.fh * 0.95, w: hit.w + 2, h: hit.fh * 1.25 };
+  const cover = { type: 'whiteout', words: true, page: p.num, x: hit.x - 1, y: hit.base - hit.fh * 0.95, w: hit.w + 2, h: hit.fh * 1.25 };
   const lines = paragraphAt(p, hit);
   const para = lines.length < 2 ? null : () => {
     const x0 = Math.min(...lines.map(l => l.x)), x1 = Math.max(...lines.map(l => l.x + l.w)), first = lines[0], last = lines[lines.length - 1];
-    const all = lines.map(l => ({ type: 'whiteout', page: p.num, x: l.x - 1, y: l.base - l.fh * 0.95, w: l.w + 2, h: l.fh * 1.25 }));
+    const all = lines.map(l => ({ type: 'whiteout', words: true, page: p.num, x: l.x - 1, y: l.base - l.fh * 0.95, w: l.w + 2, h: l.fh * 1.25 }));
     const text = lines.map(l => l.str.trim()).reduce((a, b) => /[a-z]-$/.test(a) && /^[a-z]/.test(b) ? a.slice(0, -1) + b : a + ' ' + b);
     textSheet({ page: p.num, x: x0, y: first.base - first.fh * 0.8, size: +first.fh.toFixed(1), color: '#000000', text }, false, all, { wrapW: x1 - x0 + 1, high: last.base - first.base + first.fh });
   };

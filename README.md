@@ -106,6 +106,9 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 ## Build 11 — Reading mode and AI see your changes (done)
 - Both now see words added with the Text tool, words you changed, and whited-out spots. Reading mode shows form answers too.
 
+## Build 12 — Changed and whited-out words are really gone (done)
+- When you save, the old words under Edit text and White-out are taken out of the file, so nobody can search or copy them. The rest of the page stays real text.
+
 ## Build 7 — More files and alphabets (done)
 - Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
 - Old .doc and .ppt files open (words only).

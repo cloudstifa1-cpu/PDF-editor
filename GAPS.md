@@ -19,7 +19,8 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | Fill in your name, address and email from a saved profile | Adobe Acrobat (Fill & Sign) |
 | Drop-down lists where you can also type your own answer (ours only picks from the list) | Adobe Acrobat |
 | After Strong compress or Page layout, answers still show but the boxes can't be typed in anymore | Adobe Acrobat |
-| Edit text and White-out cover the old words but leave them inside the saved file, where they can still be searched or copied (Black out really removes them) | Adobe Acrobat (Edit PDF) |
+| White-out over lines, shapes or logos that are drawn (not words or pictures) covers them but leaves the drawing in the saved file; Black out removes it | Adobe Acrobat (Edit PDF) |
+| White-out over a photo or scan turns that whole page into a picture when saved (words can still be searched, but not edited) | Adobe Acrobat (Edit PDF) |
 | AI Assistant can read form answers but can't fill the boxes in for you | Some AI form-filling tools; check Adobe Acrobat's AI Assistant |
 | Black out: also clean files attached inside the PDF | Adobe Acrobat Pro |
 | Compare: differences in pictures, colors and layout (ours compares words) | Adobe Acrobat Pro |

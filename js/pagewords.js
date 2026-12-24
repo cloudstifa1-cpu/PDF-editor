@@ -19,6 +19,12 @@ export const scanWords = P => (openWords(P.num, S.ocr[P.num]) || []).filter(w =>
 export const typedOn = P => typedBits(P).map(e => e.text).join('\n');
 export const coversOn = P => S.annots.filter(a => a.page === P.num && a.type === 'whiteout');
 
+const pen = document.createElement('canvas').getContext('2d');
+/** Splits a level piece of text into words with their places (guessed from letter widths). */
+export function wordSpots(at, str) {
+  pen.font = '100px Helvetica,Arial,sans-serif'; const full = pen.measureText(str).width || 1;
+  return [...str.matchAll(/\S+/g)].map(m => ({ i: m.index, str: m[0], x: at.x + at.w * pen.measureText(str.slice(0, m.index)).width / full, w: at.w * pen.measureText(m[0]).width / full, y: at.y, h: at.h }));
+}
 /** Returns text pieces in the same shape as pdf.js gives them, so paragraphs() and tableFromText() can read them.
  *  answers: false leaves out the form boxes (the AI Assistant gets those as a list of its own). */
 export async function wordsNow(P, { answers = true } = {}) {
@@ -37,7 +43,12 @@ export async function wordsNow(P, { answers = true } = {}) {
     if (!line) lines.push(line = { bits: [], apart: false });
     const at = placeOf(P.vp, it), size = at.w * at.h || 1;
     const gone = it.str.trim() && covers.some(c => Math.max(0, Math.min(at.x + at.w, c.x + c.w) - Math.max(at.x, c.x)) * Math.max(0, Math.min(at.y + at.h, c.y + c.h) - Math.max(at.y, c.y)) > size * .55);
-    line.bits.push({ it: { ...it, str: gone ? '' : it.str, hasEOL: false }, at, real: !!it.str.trim(), gone });
+    let str = gone ? '' : it.str;
+    if (str.trim() && Math.abs(Math.sin(at.angle)) < .02) for (const w of wordSpots(at, str).reverse()) {   // only some words of a longer piece are covered
+      const hid = covers.some(c => Math.min(w.x + w.w, c.x + c.w) - Math.max(w.x, c.x) > w.w / 2 && Math.min(at.by, c.y + c.h) - Math.max(at.by - at.size * .7, c.y) > at.size * .35);
+      if (hid) str = str.slice(0, w.i) + str.slice(w.i + w.str.length).replace(/^\s/, '');
+    }
+    line.bits.push({ it: { ...it, str, hasEOL: false }, at, real: !!it.str.trim(), gone });
     if (it.hasEOL) line = null;
   }
 

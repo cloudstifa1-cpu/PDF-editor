@@ -1,9 +1,11 @@
 // Bakes the on-screen marks into a real PDF with pdf-lib.
 import { dataUrlToBytes } from './ui.js';
 import { pageAnnots } from './app.js';
+import { scanWords } from './pagewords.js';
 import { removeHidden } from './redact.js';
 import { Letters } from './letters.js';
 import { applyAnswers } from './fields.js';
+import { takeOut } from './takeout.js';
 
 const hex = h => {
   const n = parseInt(h.slice(1), 16);
@@ -31,7 +33,7 @@ export async function openLib(bytes, password) {
 
 export async function buildPdf(S) {
   const { PDFDocument, StandardFonts, BlendMode, LineCapStyle, PDFHexString, PDFString, degrees } = PDFLib;
-  const doc = await openLib(S.bytes, S.password);
+  const doc = await takeOut(await openLib(S.bytes, S.password));   // words under White-out and Edit text covers are removed first
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const pages = doc.getPages();
   const cache = new Map();
@@ -48,7 +50,7 @@ export async function buildPdf(S) {
     };
 
     // Invisible OCR text first, so it sits under everything (makes scans searchable/copyable)
-    for (const wd of S.ocr[P.num] || []) {
+    for (const wd of scanWords(P)) {
       const txt = safeText(font, wd.text, cache).trim();
       if (!txt) continue;
       let size = wd.h * 0.9;
