@@ -351,10 +351,13 @@ export function addAnnots(list) {
 }
 
 /** Keeps an answer typed in a form box (js/fields.js). One answer per box name; every box that shares the name shows it. */
-export function setAnswer(a) {
+export function setAnswer(...list) {   // several at once = one Undo
+  if (!list.length) return;
   pushUndo();
-  S.annots = S.annots.filter(b => b.type !== 'field' || b.name !== a.name);
-  S.annots.push({ type: 'field', id: nextId++, ...a });
+  for (const a of list) {
+    S.annots = S.annots.filter(b => b.type !== 'field' || b.name !== a.name);
+    S.annots.push({ type: 'field', id: nextId++, ...a });
+  }
   S.pages.forEach(p => p.fields?.length && drawAnnots(p));
 }
 /** The full list (js/forms.js) wrote the answers into the file, so the ones waiting here, and in Undo, are done. */

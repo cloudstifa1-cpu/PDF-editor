@@ -109,6 +109,10 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 ## Build 12 — Changed and whited-out words are really gone (done)
 - When you save, the old words under Edit text and White-out are taken out of the file, so nobody can search or copy them. The rest of the page stays real text.
 
+## Build 13 — AI fills in the form (done)
+- AI Assistant → Fill in the form: tell it your details, check every answer, then put them in. One Undo takes it all back.
+- It shows what couldn't go in and what is still empty. Password boxes and blacked-out boxes are never sent or filled.
+
 ## Build 7 — More files and alphabets (done)
 - Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
 - Old .doc and .ppt files open (words only).

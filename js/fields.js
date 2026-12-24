@@ -111,8 +111,7 @@ export function keepTyping() {
   const { box, f, p } = ed; ed = null;
   const value = box.value; box.remove();
   if (value === valueOf(f)) return;
-  const { size } = fit(f, value);
-  setAnswer({ name: f.name, kind: 'text', value, page: p.num, ...(f.size && size < f.size ? { size: Math.floor(size * 2) / 2 } : {}) });
+  setAnswer(textAnswer(f, value, p.num));
 }
 document.addEventListener('pointerdown', e => { if (ed && e.target !== ed.box) keepTyping(); }, true);
 
@@ -173,7 +172,7 @@ export async function openField(p, f) {
 
 /** The printed words that belong to a box: beside it, or right above it. */
 function wordsBy(f, words) {
-  const mid = f.y + f.h / 2, level = w => w.y - 3 < mid && w.y + w.h + 3 > mid;
+  const mid = f.y + f.h / 2, level = w => f.multi ? w.y < f.y + f.h && w.y + w.h > f.y : w.y - 3 < mid && w.y + w.h + 3 > mid;   // beside a tall box, the label is often at its top
   const near = (list, gap, most) => list.map(w => [gap(w), w.str]).filter(([d]) => d > -4 && d < most).sort((a, b) => a[0] - b[0])[0]?.[1];
   const left = () => near(words.filter(level), w => f.x - w.x - w.w, 250), right = () => near(words.filter(level), w => w.x - f.x - f.w, 40);
   const above = () => near(words.filter(w => w.x < f.x + f.w && w.x + w.w > f.x), w => f.y - w.y - w.h, 25);
@@ -196,8 +195,8 @@ export async function hiddenSpots() {
 
 const wordsIn = t => (t || '').toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [];
 
-/** Every form box and its answer as plain lines, with what was just typed. Password boxes and anything under a black box stay out. */
-export async function answersForAI({ names: hidden } = { names: new Set() }) {
+/** Every form box once, with a readable label and its answer right now. Password boxes and anything under a black box stay out. */
+async function listBoxes(hidden) {
   const seen = new Map(), blacked = new Set();   // blacked = words under black boxes: a box's own description may not repeat them
   for (const p of S.pages) {
     const black = boxesOn(p.num);
@@ -212,8 +211,8 @@ export async function answersForAI({ names: hidden } = { names: new Set() }) {
       seen.get(f.name).boxes.push({ f, by: wordsBy(f, words) });
     }
   }
-  let out = '', page = 0;
-  for (const [name, { page: n, boxes }] of seen) {
+  const list = [];
+  for (const [name, { page, boxes }] of seen) {
     if (hidden.has(name)) continue;
     const { f, by } = boxes[0], v = valueOf(f), safe = t => !wordsIn(t).some(w => blacked.has(w));
     const says = safe(f.says) ? f.says : '', own = says || by || (safe(name.replace(/[_.-]/g, ' ')) ? name.split('.').pop() : 'a box');
@@ -224,10 +223,58 @@ export async function answersForAI({ names: hidden } = { names: new Set() }) {
     } else if (f.kind === 'check') {   // several check boxes can share one name
       const on = boxes.filter(b => b.f.on === v); value = boxes.length > 1 && on.length ? 'checked: ' + on[0].by : on.length ? 'checked' : 'not checked';
     } else value = String(v ?? '').trim().replace(/\s*\n\s*/g, ' / ') || '(empty)';
-    if (n !== page) { page = n; out += `\n[Form boxes on page ${n}]\n`; }
-    out += `- ${label}: ${value}\n`;
+    list.push({ name, page, boxes, f, label, value });
+  }
+  return list;
+}
+
+/** The form boxes and their answers as plain lines, with what was just typed. */
+export async function answersForAI({ names } = { names: new Set() }) {
+  let out = '', page = 0;
+  for (const b of await listBoxes(names)) {
+    if (b.page !== page) { page = b.page; out += `\n[Form boxes on page ${page}]\n`; }
+    out += `- ${b.label}: ${b.value}\n`;
   }
   return out;
+}
+
+/** The boxes the AI may suggest answers for. info = what the AI is told; read(value) turns its suggestion into
+ *  {show, answer} or {why} when it can't go in; an answer that changes nothing gives null. */
+export async function boxesToFill({ names } = { names: new Set() }) {
+  const out = [];
+  for (const { name, page, boxes, f, label, value } of await listBoxes(names)) {
+    if (f.many || S.pages[page - 1].locked?.includes(f)) continue;
+    const base = { name, page }, now = valueOf(f), ons = new Map(boxes.map(b => [b.f.on, b.by || String(b.f.on)])), info = { id: out.length + 1, label, page, now: value };
+    let read; const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    if (f.kind === 'text') {
+      Object.assign(info, { type: 'text' }, f.max ? { max: f.max } : {}, f.multi ? { lines: true } : {});
+      read = v => {
+        const t = f.multi ? v.trim() : v.trim().replace(/\s*\n\s*/g, ' '); if (!t || t === String(now ?? '')) return null;
+        return f.max && t.length > f.max ? { why: `only ${f.max} letters fit` } : { show: t, answer: textAnswer(f, t, page) };
+      };
+    } else if (f.kind === 'check' && ons.size === 1) {
+      info.type = 'checkbox';
+      read = v => {
+        const yes = /^(true|yes|on|x|checked|1|☑|✓)$/i.test(v.trim()), no = /^(false|no|off|unchecked|0|☐|not checked)$/i.test(v.trim()); if (!yes && !no) return { why: 'not a yes or no' };
+        const to = yes ? f.on : 'Off'; return (now === f.on) === yes ? null : { show: yes ? '☑ Checked' : '☐ Not checked', answer: { ...base, kind: 'button', value: to } };
+      };
+    } else {
+      const picks = f.kind === 'choice' ? f.options.map(o => [o, o]) : [...ons];
+      Object.assign(info, { type: 'choice', options: picks.map(p => p[1]) });
+      read = v => {
+        if (!v.trim()) return null;
+        const p = picks.find(p => same(p[1], v)) || picks.find(p => same(String(p[0]), v)); if (!p) return { why: `"${v}" is not one of the choices` };
+        return p[0] === now ? null : { show: p[1], answer: { ...base, kind: f.kind === 'choice' ? 'choice' : 'button', value: p[0] } };
+      };
+    }
+    out.push({ info, read, multi: f.multi, max: f.max, text: f.kind === 'text' });
+  }
+  return out;
+}
+/** A typed answer, with smaller letters when it wouldn't fit. */
+function textAnswer(f, value, page) {
+  const { size } = fit(f, value);
+  return { name: f.name, kind: 'text', value, page, ...(f.size && size < f.size ? { size: Math.floor(size * 2) / 2 } : {}) };
 }
 
 /** The answers on one page as text with a place, for the exports. Call hiddenSpots() first: it loads the boxes and says which names to leave out. */
