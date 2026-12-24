@@ -27,7 +27,7 @@ Rules:
 const WRITER = `You write text that the user will place into a document they're making in "PDF Editor". Return only the finished text to put in the document: no title unless asked, no notes, no options, no quotation marks around it. Plain text with blank lines between paragraphs. Do not make up specific facts (names, prices, dates, phone numbers); if one is needed and wasn't given, use a clear placeholder like [phone number].`;
 
 const PROVIDERS = {
-  gemini: { name: 'Gemini (Google)', keyUrl: 'https://aistudio.google.com/apikey', keyHint: 'Free key from Google AI Studio', fallback: 'gemini-2.5-flash', maxChars: 600000 },
+  gemini: { name: 'Gemini (Google)', keyUrl: 'https://aistudio.google.com/apikey', keyHint: 'Free key from Google AI Studio', fallback: 'gemini-3.8-flash', maxChars: 600000 },
   claude: { name: 'Claude (Anthropic)', keyUrl: 'https://console.anthropic.com/settings/keys', keyHint: 'Paid per use, from the Claude Console', fallback: 'claude-sonnet-5-5', maxChars: 250000 },
 };
 const ls = {
@@ -75,6 +75,19 @@ async function readStream(res, pick, onText) {
   return full;
 }
 
+/** The chosen model is gone (they get retired): tries the other models this key can use, best first, and keeps the one that works. */
+async function findModel(p, key, gone, call) {
+  let list = []; try { list = await listModels(p, key); } catch { return null; }
+  ls.set('models.' + p, JSON.stringify(list.slice(0, 30)));
+  const good = pickDefault(p, list.filter(n => n !== gone)), steady = n => !/preview|exp/.test(n), quick = n => (p === 'gemini' ? /flash/ : /sonnet/).test(n);
+  const order = [...new Set([good, ...list.filter(n => steady(n) && quick(n)), ...list.filter(steady), ...list])].filter(n => n && n !== gone).slice(0, 5);
+  for (const m of order) {
+    const res = await call(m);
+    if (res.status !== 404) { if (res.ok) { ls.set('model.' + p, m); toast(`${gone} is no longer available, so the app switched to ${m}.`, 5000); } return { res, m }; }
+  }
+  return null;
+}
+
 /**
  * Sends a conversation. docParts = [{text}|{image: base64jpeg}] given once at the start.
  * messages = [{role:'user'|'assistant', text}]
@@ -94,8 +107,9 @@ async function send({ system, docParts = [], messages, onText, maxTokens = 4096 
       method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body });
     // Free Gemini models are often overloaded: wait and retry, then try other Gemini models (each has its own free limit).
     const busy = s => s === 429 || s === 500 || s === 503 || s === 529;
-    let res = await call(model), used = model;
-    if (busy(res.status) && res.status !== 429) { await new Promise(r => setTimeout(r, 2500)); res = await call(model); }
+    let res = await call(model), used = model, swapped = false;
+    if (res.status === 404) { const f = await findModel(p, key, model, call); if (f) { res = f.res; used = f.m; swapped = true; } }
+    if (busy(res.status) && res.status !== 429) { await new Promise(r => setTimeout(r, 2500)); res = await call(used); }
     if (busy(res.status)) {
       let list = [];
       try { list = JSON.parse(ls.get('models.gemini') || 'null') || await listModels('gemini', key); ls.set('models.gemini', JSON.stringify(list.slice(0, 30))); } catch {}
@@ -103,14 +117,14 @@ async function send({ system, docParts = [], messages, onText, maxTokens = 4096 
       for (const m of others) {
         onText?.(`(${model} is busy — trying ${m}…)`);
         res = await call(m); used = m;
-        if (!busy(res.status)) break;
+        if (!busy(res.status) && res.status !== 404) break;
       }
     }
     if (!res.ok) {
       if (busy(res.status)) throw new Error('Google\'s free Gemini models are all busy right now. Wait a minute and tap Send again.');
       throw new Error(await friendlyError(res, p));
     }
-    if (used !== model) toast(`${model} was busy, so ${used} answered.`, 4000);
+    if (used !== model && !swapped) toast(`${model} was busy, so ${used} answered.`, 4000);
     return readStream(res, j => (j.candidates?.[0]?.content?.parts || []).filter(x => !x.thought).map(x => x.text || '').join(''), onText);
   }
   const msgs = [];
@@ -121,11 +135,13 @@ async function send({ system, docParts = [], messages, onText, maxTokens = 4096 
     msgs.push({ role: 'assistant', content: 'I have read the document. What would you like to know?' });
   }
   messages.forEach(m => msgs.push({ role: m.role, content: m.text }));
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const call = m => fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: msgs, stream: true }),
+    body: JSON.stringify({ model: m, max_tokens: maxTokens, system, messages: msgs, stream: true }),
   });
+  let res = await call(model);
+  if (res.status === 404) res = (await findModel(p, key, model, call))?.res || res;
   if (!res.ok) throw new Error(await friendlyError(res, p));
   return readStream(res, j => j.type === 'content_block_delta' && j.delta?.type === 'text_delta' ? j.delta.text : '', onText);
 }
@@ -139,7 +155,7 @@ async function listModels(p, key) {
     return ((await res.json()).models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
       .map(m => m.name.replace(/^models\//, ''))
-      .filter(n => /^gemini/.test(n) && !/embed|image|tts|audio|live|vision|robotics|computer|aqa/i.test(n))
+      .filter(n => /^gemini/.test(n) && !/embed|image|tts|audio|live|vision|robotics|computer|aqa|omni/i.test(n))
       .sort((a, b) => ver(b) - ver(a) || score(b) - score(a));
   }
   const res = await fetch('https://api.anthropic.com/v1/models?limit=100', {

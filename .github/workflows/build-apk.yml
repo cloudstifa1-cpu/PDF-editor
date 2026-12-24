@@ -65,6 +65,7 @@ jobs:
           python tests/test_export_answers.py
           python tests/test_takeout.py
           python tests/test_ai_fill.py
+          python tests/test_ai_model.py
 
       - name: Black out, compare, scan to Word test
         run: python tests/test_redact_compare.py

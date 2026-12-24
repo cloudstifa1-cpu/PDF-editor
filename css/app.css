@@ -16,7 +16,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .btn.icon { min-width: 44px; padding: 8px; }
 .btn.big { display: block; width: 100%; max-width: 320px; margin: 10px auto; padding: 14px; font-size: 19px; }
 .btn.row { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 14px; }
-.btn.danger { border-color: var(--danger); color: var(--danger); }
+.btn.danger { border-color: var(--danger); color: var(--text); }   /* red letters are hard to read, so only the edge is red */
 
 #topbar { display: flex; align-items: center; gap: 8px; padding: 8px;
   padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 2px solid var(--line); }
@@ -267,3 +267,6 @@ input.ans::placeholder { color: #c5d3da; }
 .fill-actions { flex-wrap: wrap; }
 .fill-actions #putIn { flex: 1 0 100%; order: -1; }
 .fill-actions .btn { padding: 10px 8px; font-size: 15px; letter-spacing: 0; white-space: nowrap; }
+
+/* hint words inside empty boxes: bright enough to read */
+::placeholder { color: #c5d3da; opacity: 1; }
