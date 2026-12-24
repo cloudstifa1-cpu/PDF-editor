@@ -39,7 +39,7 @@ async function sourceDoc() {
 }
 
 /** Draws one page to a picture. dpi = sharpness. Returns {blob, w, h} (w,h in pixels). */
-export async function pageImage(doc, n, dpi, type = 'image/jpeg', quality = 0.82) {
+export async function pageImage(doc, n, dpi, type = 'image/jpeg', quality = 0.82, cover = []) {
   const page = await doc.getPage(n);
   let scale = dpi / 72;
   const v1 = page.getViewport({ scale: 1 });
@@ -51,6 +51,8 @@ export async function pageImage(doc, n, dpi, type = 'image/jpeg', quality = 0.82
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: ctx, viewport: vp }).promise;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000';   // cover = places to black out, in page points
+  for (const b of cover) ctx.fillRect(b.x * scale - 1, b.y * scale - 1, b.w * scale + 2, b.h * scale + 2);
   const blob = await new Promise(r => c.toBlob(r, type, quality));
   const out = { blob, w: c.width, h: c.height, ptW: v1.width, ptH: v1.height };
   c.width = 0; page.cleanup();

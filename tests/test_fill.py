@@ -135,6 +135,50 @@ try:
             except Exception as e: check(f'{name}: no-box steps run', False, str(e)[:300])
             c.close()
 
+        # moving pages or combining files keeps the form boxes working
+        c = b.new_context(accept_downloads=True, viewport={'width': 1280, 'height': 800}); g = c.new_page(); g.set_default_timeout(6000); g.on('dialog', lambda d: d.accept())
+        g.goto(f'http://localhost:{PORT}/'); g.wait_for_timeout(300)
+        try:
+            opened(g, 'form.pdf'); tap(g, 1, 200, 62); g.fill('.field-input', 'Before Move')
+            g.click('#btnMenu'); g.click('#menu [data-act="organize"]'); g.locator('.org-card').first.click(); g.click('[data-o="dup"]'); g.wait_for_timeout(200); g.click('#sheet #apply'); g.wait_for_selector('.page canvas'); g.wait_for_timeout(1500)
+            check('organize: earlier answers stay', len(PdfReader(saved(g, 'org.pdf')).pages) == 3 and values(os.path.join(TMP, 'org.pdf')).get('person.name') == 'Before Move')
+            g.evaluate("document.querySelector('#viewer').scrollTop = 0"); g.wait_for_timeout(300); tap(g, 1, 200, 62); g.fill('.field-input', 'After Move')
+            v = values(saved(g, 'org2.pdf')); check('organize: answers typed afterwards are saved', v.get('person.name') == 'After Move', str(v))
+            check('organize: a copied page has its own answers', any('Before Move' == x for k, x in v.items() if k != 'person.name'), str(v))
+            g.click('#btnMenu'); g.click('#menu [data-act="combine"]')
+            with g.expect_file_chooser() as fc: g.click('#sheet #add')
+            fc.value.set_files(os.path.join(FX, 'form.pdf')); g.wait_for_timeout(400); g.locator('#sheet .actions .primary').click(); g.wait_for_timeout(2500)
+            tap(g, 1, 200, 62); g.fill('.field-input', 'After Join')
+            v = values(saved(g, 'join.pdf')); check('combine: boxes from both files work and stay apart', v.get('person.name') == 'After Join' and 'Old Name' in v.values(), str(v))
+
+            # tabs: one click switches, even while typing
+            check('two tabs are open', g.locator('.tab').count() == 2)
+            tap(g, 1, 200, 62); g.fill('.field-input', 'Tab Typing'); g.locator('.tab').first.click(); g.wait_for_timeout(1200)
+            check('one click changes tabs while typing', 'on' in g.locator('.tab').first.get_attribute('class').split())
+        except Exception as e: check('organize and combine steps run', False, str(e)[:300])
+        c.close()
+
+        c = b.new_context(accept_downloads=True, viewport={'width': 1280, 'height': 800}); g = c.new_page(); g.set_default_timeout(6000)
+        g.goto(f'http://localhost:{PORT}/'); g.wait_for_timeout(300)
+        try:
+            opened(g, 'choice.pdf'); tap(g, 1, 300, 122); g.click('#sheet >> text=Texas'); tap(g, 1, 300, 62); g.fill('.field-input', 'word ' * 120)
+            path = saved(g, 'choice.pdf'); v = values(path); check("a list saves the PDF's own value", v.get('state') in ('TX', ['TX']), str(v.get('state')))
+            ap = [a.get_object() for a in PdfReader(path).pages[0]['/Annots']][0]['/AP']['/N'].get_object().get_data()
+            check('very long answers never get too small to read', float(re.search(rb'([\d.]+) Tf', ap)[1]) >= 5, str(re.search(rb'([\d.]+) Tf', ap)[1]))
+            g.click('#btnMenu'); g.click('#menu [data-act="forms"]'); g.wait_for_selector('#sheet select')
+            check('the full list shows the picked choice', g.locator('#sheet select').input_value() == 'Texas')
+            g.click('#sheet #ok'); g.wait_for_timeout(900); v = values(saved(g, 'choice2.pdf')); check("and keeps the PDF's own value", v.get('state') in ('TX', ['TX']), str(v.get('state')))
+        except Exception as e: check('choice steps run', False, str(e)[:300])
+        c.close()
+
+        # nothing in the top bar may sit on top of anything else
+        for w in (320, 360, 412, 600, 700, 1280):
+            for touch in (True, False):
+                c = b.new_context(viewport={'width': w, 'height': 700}, has_touch=touch, is_mobile=touch); g = c.new_page(); g.goto(f'http://localhost:{PORT}/'); g.wait_for_timeout(200); opened(g, 'form.pdf')
+                bad = g.evaluate('''() => { const r = [...document.querySelectorAll('#topbar button, #pageNum')].filter(e => e.offsetWidth).map(e => [e.id, e.getBoundingClientRect(), e]);
+                  return r.flatMap(([a, p], i) => r.slice(i + 1).filter(([, q]) => p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1).map(([n]) => a + ' on ' + n)).concat(r.filter(([, p]) => p.right > innerWidth + 1).map(([a]) => a + ' off screen'), r.filter(([a, , e]) => a === 'pageNum' && e.scrollWidth > e.clientWidth + 1).map(() => 'counter cut')); }''')
+                check(f'top bar has no overlaps at {w}px{" touch" if touch else ""}', not bad, str(bad)); c.close()
+
         # an answer under a black box must not survive in the saved file
         c = b.new_context(accept_downloads=True, viewport={'width': 1280, 'height': 800}); g = c.new_page(); g.set_default_timeout(5000)
         g.goto(f'http://localhost:{PORT}/'); g.wait_for_timeout(300)

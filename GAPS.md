@@ -18,6 +18,8 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | Make your own fillable form boxes | Adobe Acrobat Pro, PDF Expert, Xodo |
 | Fill in your name, address and email from a saved profile | Adobe Acrobat (Fill & Sign) |
 | Drop-down lists where you can also type your own answer (ours only picks from the list) | Adobe Acrobat |
-| AI Assistant doesn't read answers in form boxes, only the page's own words | Adobe Acrobat (AI Assistant) |
+| Export to Word leaves out the answers typed in form boxes (only the page's own words come through) | Adobe Acrobat |
+| After Strong compress or Page layout, answers still show but the boxes can't be typed in anymore | Adobe Acrobat |
+| AI Assistant can read form answers but can't fill the boxes in for you | Some AI form-filling tools; check Adobe Acrobat's AI Assistant |
 | Black out: also clean files attached inside the PDF | Adobe Acrobat Pro |
 | Compare: differences in pictures, colors and layout (ours compares words) | Adobe Acrobat Pro |

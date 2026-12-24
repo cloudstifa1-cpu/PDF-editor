@@ -3,6 +3,7 @@
 import { S, addAnnots, setAnswer } from './app.js';
 import { $, openSheet, closeSheet, esc, toast } from './ui.js';
 import { chooseSignature } from './signature.js';
+import { boxesOn, touch, placeOf, openItems } from './redact.js';
 import { Letters, isRTL } from './letters.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -14,19 +15,21 @@ const helvWide = (t, size) => { pen.font = '100px Helvetica,Arial,sans-serif'; r
 /** Finds the form boxes on a page (once) and keeps them in p.fields. */
 export async function loadFields(p) {
   if (p.fields) return p.fields;
-  const list = [];
+  const list = [], locked = [];   // locked = shown but can't be changed (only the AI Assistant reads those)
   for (const a of await p.page.getAnnotations()) {
-    if (a.subtype !== 'Widget' || !a.fieldName || a.readOnly || a.pushButton || a.annotationFlags & 34) continue;   // 34 = hidden or not shown
+    if (a.subtype !== 'Widget' || !a.fieldName || a.pushButton || a.annotationFlags & 34) continue;   // 34 = hidden or not shown
     const kind = a.fieldType === 'Tx' ? 'text' : a.checkBox ? 'check' : a.radioButton ? 'radio' : a.fieldType === 'Ch' ? 'choice' : a.fieldType === 'Sig' ? 'sign' : null;
     if (!kind) continue;
     const [x0, y0, x1, y1] = p.vp.convertToViewportRectangle(a.rect);
-    list.push({ kind, name: a.fieldName, x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0),
+    (a.readOnly ? locked : list).push({ kind, name: a.fieldName, says: (a.alternativeText || '').trim(), secret: kind === 'text' && !!(a.fieldFlags & 8192),   /* 8192 = password box */
+      x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0),
       on: a.exportValue || a.buttonValue, multi: !!a.multiLine, many: !!a.multiSelect, max: a.maxLen || 0, align: a.textAlignment || 0,
       turn: (p.vp.rotation - (a.rotation || 0) + 360) % 360,
       size: a.defaultAppearanceData?.fontSize || 0, options: (a.options || []).map(o => o.displayValue),
       was: kind === 'text' ? String(a.fieldValue ?? '') : kind === 'choice'
         ? (v => (a.options || []).find(o => o.exportValue === v)?.displayValue ?? v ?? '')([a.fieldValue].flat()[0]) : a.fieldValue });
   }
+  p.locked = locked;
   return (p.fields = list);
 }
 
@@ -48,7 +51,12 @@ export function fieldAt(p, x, y) {
 function fit(f, text) {
   const [w, h] = f.turn % 180 ? [f.h, f.w] : [f.w, f.h];
   let size = f.size || (f.multi ? 12 : Math.min(h * .7, 14));
-  if (!f.multi) return { size: Math.min(size, size * (w - 4) / Math.max(1, helvWide(text, size))), lines: [text], w, h };
+  if (!f.multi) {
+    const s = Math.max(Math.min(5, size), Math.min(size, size * (w - 4) / Math.max(1, helvWide(text, size))));   // never too small to read
+    let shown = text; if (helvWide(text, s) > w - 3) shown = text.slice(0, Math.ceil(text.length * (w - 4) / helvWide(text, s)));   // the rest is kept, just not in view
+    while (shown.length > 1 && helvWide(shown, s) > w - 3) shown = shown.slice(0, -1);
+    return { size: s, lines: [shown], w, h };
+  }
   let lines = linesOf(w, text, size);
   while (size > 5 && lines.length * size * LINE > h - 4) lines = linesOf(w, text, size -= .5);
   return { size, lines, w, h };
@@ -161,6 +169,67 @@ export async function openField(p, f) {
   $('#none', body).onclick = () => pick(''); $('#cancel', body).onclick = closeSheet;
 }
 
+/* ---------------- For the AI Assistant ---------------- */
+
+/** The printed words that belong to a box: beside it, or right above it. */
+function wordsBy(f, words) {
+  const mid = f.y + f.h / 2, level = w => w.y - 3 < mid && w.y + w.h + 3 > mid;
+  const near = (list, gap, most) => list.map(w => [gap(w), w.str]).filter(([d]) => d > -4 && d < most).sort((a, b) => a[0] - b[0])[0]?.[1];
+  const left = () => near(words.filter(level), w => f.x - w.x - w.w, 250), right = () => near(words.filter(level), w => w.x - f.x - f.w, 40);
+  const above = () => near(words.filter(w => w.x < f.x + f.w && w.x + w.w > f.x), w => f.y - w.y - w.h, 25);
+  const t = f.kind === 'check' || f.kind === 'radio' ? right() || left() : left() || above();
+  return (t || '').trim().replace(/\s*[:_.]+$/, '');
+}
+
+/** Every spot that must not reach the AI, per page: black boxes, password boxes, and all copies of an answer that is blacked out anywhere. */
+export async function hiddenSpots() {
+  const names = new Set(), all = [];
+  for (const p of S.pages) {
+    try { await loadFields(p); } catch { p.fields ||= []; }
+    const black = boxesOn(p.num);
+    for (const f of [...p.fields, ...(p.locked || [])]) { all.push([p.num, f]); if (f.secret || black.some(b => touch(f, b))) names.add(f.name); }
+  }
+  const spots = new Map(S.pages.map(p => [p.num, boxesOn(p.num).map(({ x, y, w, h }) => ({ x, y, w, h }))]));
+  for (const [n, { name, x, y, w, h }] of all) if (names.has(name)) spots.get(n).push({ x, y, w, h });
+  return { names, spots };
+}
+
+const wordsIn = t => (t || '').toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [];
+
+/** Every form box and its answer as plain lines, with what was just typed. Password boxes and anything under a black box stay out. */
+export async function answersForAI({ names: hidden } = { names: new Set() }) {
+  const seen = new Map(), blacked = new Set();   // blacked = words under black boxes: a box's own description may not repeat them
+  for (const p of S.pages) {
+    const black = boxesOn(p.num);
+    if (black.length) {
+      for (const i of (p.text || await p.page.getTextContent()).items) if (i.str?.trim() && black.some(b => touch(placeOf(p.vp, i), b))) wordsIn(i.str).forEach(w => blacked.add(w));
+      for (const w of S.ocr[p.num] || []) if (black.some(b => touch(w, b))) wordsIn(w.text).forEach(t => blacked.add(t));
+    }
+    const all = [...(p.fields || []), ...(p.locked || [])].filter(f => f.kind !== 'sign'); if (!all.length) continue;
+    const words = openItems(p, (p.text || await p.page.getTextContent()).items).filter(i => i.str?.trim()).map(i => ({ str: i.str, ...placeOf(p.vp, i) }));
+    for (const f of all) {
+      if (!seen.has(f.name)) seen.set(f.name, { page: p.num, boxes: [] });
+      seen.get(f.name).boxes.push({ f, by: wordsBy(f, words) });
+    }
+  }
+  let out = '', page = 0;
+  for (const [name, { page: n, boxes }] of seen) {
+    if (hidden.has(name)) continue;
+    const { f, by } = boxes[0], v = valueOf(f), safe = t => !wordsIn(t).some(w => blacked.has(w));
+    const says = safe(f.says) ? f.says : '', own = says || by || (safe(name.replace(/[_.-]/g, ' ')) ? name.split('.').pop() : 'a box');
+    let label = own, value;
+    if (f.kind === 'radio') {
+      const opts = [...new Set(boxes.map(b => b.by || b.f.on))]; label = (says ? says + ', ' : '') + opts.join(' / ');
+      const on = boxes.find(b => b.f.on === v); value = on ? on.by || on.f.on : '(nothing picked)';
+    } else if (f.kind === 'check') {   // several check boxes can share one name
+      const on = boxes.filter(b => b.f.on === v); value = boxes.length > 1 && on.length ? 'checked: ' + on[0].by : on.length ? 'checked' : 'not checked';
+    } else value = String(v ?? '').trim().replace(/\s*\n\s*/g, ' / ') || '(empty)';
+    if (n !== page) { page = n; out += `\n[Form boxes on page ${n}]\n`; }
+    out += `- ${label}: ${value}\n`;
+  }
+  return out;
+}
+
 /* ---------------- Saving ---------------- */
 
 /** Letters no built-in font has (Chinese, Arabic, emoji…): the box shows a sharp picture of the answer, and still holds the real words. */
@@ -186,6 +255,51 @@ async function pictureLook(doc, f, a) {
   }
 }
 
+/** Pages copied into a new PDF bring their form boxes but not the form itself, so answers had nowhere to go. This puts the form back together. */
+export function adoptForm(doc, from) {
+  const L = PDFLib, N = L.PDFName.of, ctx = doc.context, acro = doc.getForm().acroForm, shown = new Set(), roots = new Map();
+  const tag = r => r.toString(), nameOf = d => d.lookup(N('T'))?.decodeText?.() ?? '';
+  for (const page of doc.getPages()) for (const ref of page.node.Annots()?.asArray() || []) {
+    const d = ctx.lookup(ref); if (!(d instanceof L.PDFDict) || d.lookup(N('Subtype')) !== N('Widget') || !(ref instanceof L.PDFRef)) continue;
+    shown.add(tag(ref)); let top = ref;
+    for (let i = 0; i < 40; i++) { const up = ctx.lookup(top).get(N('Parent')); if (!(up instanceof L.PDFRef) || !ctx.lookup(up)) break; top = up; }
+    roots.set(tag(top), top);
+  }
+  if (!roots.size) return;
+  const prune = ref => {   // forget boxes that were on pages left behind
+    const kids = ctx.lookup(ref)?.lookup(N('Kids')); if (!(kids instanceof L.PDFArray)) return shown.has(tag(ref));
+    for (let i = kids.size() - 1; i >= 0; i--) if (!prune(kids.get(i))) kids.remove(i);
+    return kids.size() > 0;
+  };
+  let list = acro.dict.lookup(N('Fields')); if (!(list instanceof L.PDFArray)) { list = ctx.obj([]); acro.dict.set(N('Fields'), list); }
+  const have = new Set(list.asArray().map(tag)), names = new Set(list.asArray().map(r => nameOf(ctx.lookup(r))));
+  for (const [key, ref] of roots) {
+    if (have.has(key)) continue;
+    prune(ref); const d = ctx.lookup(ref), name = nameOf(d) || 'Box'; let n = name;
+    for (let i = 2; names.has(n); i++) n = `${name} (${i})`;   // two boxes with one name would share an answer
+    if (n !== nameOf(d)) d.set(N('T'), L.PDFHexString.fromText(n));
+    names.add(n); list.push(ref);
+  }
+  const old = from?.catalog.lookup(N('AcroForm')); if (!(old instanceof L.PDFDict)) return;
+  const copy = v => L.PDFObjectCopier.for(from.context, ctx).copy(v);
+  if (!acro.dict.has(N('DA')) && old.lookup(N('DA'))) acro.dict.set(N('DA'), copy(old.lookup(N('DA'))));
+  const dr = old.lookup(N('DR')); if (!(dr instanceof L.PDFDict)) return;
+  const mine = acro.dict.lookup(N('DR')); if (!(mine instanceof L.PDFDict)) return void acro.dict.set(N('DR'), copy(dr));
+  const mf = mine.lookup(N('Font')), of = dr.lookup(N('Font'));
+  if (!(of instanceof L.PDFDict)) return;
+  if (!(mf instanceof L.PDFDict)) return void mine.set(N('Font'), copy(of));
+  for (const [k, v] of of.entries()) if (!mf.has(k)) mf.set(k, copy(from.context.lookup(v)));
+}
+
+/** A list can show one word and store another ("Texas" / "TX"). These read the shown word and store the PDF's own value. */
+const optionsOf = f => f.acroField.getOptions().map(o => ({ raw: o.value, value: o.value.decodeText(), shown: (o.display || o.value).decodeText() }));
+export function shownChoice(f) { const v = f.getSelected()[0]; return optionsOf(f).find(o => o.value === v)?.shown ?? v; }
+export function storeChoice(form, f) {
+  const v = f.getSelected()[0], all = optionsOf(f), o = all.find(o => o.shown === v);
+  if (!o || o.value === v || f.getSelected().length !== 1) return;
+  f.acroField.dict.set(PDFLib.PDFName.of('V'), o.raw); form.markFieldAsClean(f.ref);
+}
+
 /** Checks a long answer with the real font, which can be wider or taller than the one on screen. */
 function shrink(f, a, font) {
   if (a.kind !== 'text' || !f.isMultiline() || !a.value) return;
@@ -200,6 +314,7 @@ function shrink(f, a, font) {
 export async function applyAnswers(doc, annots) {
   const answers = annots.filter(a => a.type === 'field'); if (!answers.length) return;
   const L = PDFLib, form = doc.getForm(), missed = [];
+  if (answers.some(a => !form.getFieldMaybe(a.name))) adoptForm(doc);
   const letters = await Letters.make(doc, answers.map(a => a.kind === 'button' ? '' : a.value).join(' '));
   const helv = await doc.embedFont(L.StandardFonts.Helvetica);
   for (const a of answers) {
@@ -214,7 +329,8 @@ export async function applyAnswers(doc, annots) {
       if (a.kind === 'choice') { if (a.value) f.select(a.value); else f.clear(); } else { f.setText(a.value); if (a.size) f.setFontSize(a.size); }
       const runs = letters.runs(helv, a.value), font = runs.every(r => r.f === helv) ? helv : letters.uni.sans;
       if (runs.some(r => r.f.pic) || !font) { await pictureLook(doc, f, a); form.markFieldAsClean(f.ref); } else { shrink(f, a, font); f.updateAppearances(font); }
+      if (a.kind === 'choice' && a.value) storeChoice(form, f);
     } catch (e) { console.warn('field', a.name, e); missed.push(a.name.split('.').pop()); }
   }
-  if (missed.length) toast('Could not fill: ' + missed.join(', '), 6000);
+  if (missed.length) setTimeout(() => toast('⚠ These answers could not be saved: ' + missed.join(', '), 9000), 1200);   // after the "Saved" message
 }

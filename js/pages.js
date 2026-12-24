@@ -1,6 +1,7 @@
 // Organize pages (move, turn, delete, copy, add blank, pull out) and combine files.
 import { S, loadBytes, confirmBake, pdfjsLib } from './app.js';
 import { buildPdf, openLib } from './export.js';
+import { adoptForm } from './fields.js';
 import { addImagePage } from './create.js';
 import { $, openSheet, closeSheet, toast, busy, esc, downloadBytes, fmtSize } from './ui.js';
 
@@ -152,6 +153,7 @@ async function assemble(list) {
       p.setRotation(degrees((p.getRotation().angle + it.rot) % 360));
       doc.addPage(p);
     }
+    adoptForm(doc, src);
     return await doc.save();
   } catch (e) {
     console.error(e); toast('Could not arrange pages: ' + (e.message || e), 4000); return null;
@@ -206,6 +208,7 @@ export function openCombine() {
         const src = await openWithPrompt(bytes, f.current ? S.password : null, f.name);
         if (!src) continue;
         (await doc.copyPages(src, src.getPageIndices())).forEach(p => doc.addPage(p));
+        adoptForm(doc, src);
       }
       if (!doc.getPageCount()) return toast('Nothing to combine.');
       busy('Finishing…');

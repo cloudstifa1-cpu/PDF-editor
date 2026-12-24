@@ -96,6 +96,10 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 - Sign and Fill sit right after Move. Fill on a PDF with no form boxes lets you tap anywhere and type. Tap Fill twice for the full list of boxes.
 - Save button at the top while a PDF is open.
 
+## Build 9 — AI Assistant reads forms (done)
+- Ask about the answers in form boxes, including ones you just typed and haven't saved, or ask which boxes are still empty.
+- Password boxes and anything under a black box are never sent to the AI.
+
 ## Build 7 — More files and alphabets (done)
 - Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
 - Old .doc and .ppt files open (words only).

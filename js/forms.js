@@ -1,6 +1,6 @@
 // Fill fillable PDF form fields (text boxes, checkboxes, dropdowns, radio buttons).
 import { S, loadBytes, dropAnswers } from './app.js';
-import { applyAnswers } from './fields.js';
+import { applyAnswers, shownChoice, storeChoice } from './fields.js';
 import { openLib } from './export.js';
 import { $, openSheet, closeSheet, esc, toast, busy } from './ui.js';
 
@@ -28,7 +28,7 @@ export async function openForms() {
       } else if (f instanceof L.PDFCheckBox) {
         rows.push(`<label class="check"><input type="checkbox" data-i="${i}" ${f.isChecked() ? 'checked' : ''}> ${label}</label>`);
       } else if (f instanceof L.PDFDropdown || f instanceof L.PDFOptionList || f instanceof L.PDFRadioGroup) {
-        const cur = f instanceof L.PDFRadioGroup ? f.getSelected() : f.getSelected()[0];
+        const cur = f instanceof L.PDFRadioGroup ? f.getSelected() : shownChoice(f);
         rows.push(`<label>${label}</label><select data-i="${i}"><option value="">—</option>` +
           f.getOptions().map(o => `<option ${o === cur ? 'selected' : ''}>${esc(o)}</option>`).join('') + '</select>');
       } else if (f instanceof L.PDFSignature) {
@@ -64,6 +64,7 @@ export async function openForms() {
     try {
       const form = doc.getForm();
       try { form.updateFieldAppearances(await doc.embedFont(L.StandardFonts.Helvetica)); } catch {}
+      fields.forEach(f => { if (f instanceof L.PDFDropdown || f instanceof L.PDFOptionList) try { storeChoice(form, f); } catch {} });
       if (flatten) form.flatten();
       const bytes = await doc.save();
       dropAnswers();

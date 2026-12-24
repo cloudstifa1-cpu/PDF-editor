@@ -4,7 +4,7 @@ import { $, openSheet, closeSheet, toast, busy } from './ui.js';
 import { safeText } from './export.js';
 
 export const boxesOn = n => S.annots.filter(a => a.type === 'redact' && a.page === n);
-const touch = (r, b) => r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y;
+export const touch = (r, b) => r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y;
 
 /** Where a piece of text sits on the shown page: {x, y, w, h} plus its baseline and angle. */
 export function placeOf(vp, it) {

@@ -48,8 +48,14 @@ function renderTabs() {
   const bar = $('#tabs');
   bar.hidden = tabs.length < 2;
   if (bar.hidden) return;
+  const info = i => { const t = tabs[i], on = i === active; return { on, name: on ? S.name : t.name, dirty: on ? S.dirty : t.dirty }; };
+  const old = bar.querySelectorAll('.tab');
+  if (old.length === tabs.length) {   // same tabs: only change the words, so a tap that is under way still lands
+    old.forEach((el, i) => { const { on, name, dirty } = info(i); el.classList.toggle('on', on); el.title = name; el.firstElementChild.textContent = (dirty ? '● ' : '') + name; });
+    return;
+  }
   bar.innerHTML = tabs.map((t, i) => {
-    const on = i === active, name = on ? S.name : t.name, dirty = on ? S.dirty : t.dirty;
+    const { on, name, dirty } = info(i);
     return `<div class="tab${on ? ' on' : ''}" data-i="${i}" title="${esc(name)}"><span>${dirty ? '● ' : ''}${esc(name)}</span><button class="tab-x" data-x="${i}" title="Close">✖</button></div>`;
   }).join('') + '<button class="btn icon" id="tabNew" title="Open another PDF">+</button>';
 }
