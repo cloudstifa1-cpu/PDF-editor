@@ -1,20 +1,32 @@
 // A page's words the way it looks right now: the PDF's own words, plus form answers and words typed on top,
-// minus words that were covered or changed. Used by the exports (js/convert.js).
+// minus words that were covered or changed. Used by the exports (js/convert.js), Reading mode and the AI Assistant.
 import { S } from './app.js';
-import { openItems, placeOf, boxesOn, touch } from './redact.js';
+import { openItems, openWords, placeOf, boxesOn, touch } from './redact.js';
 import { hiddenSpots, shownAnswers } from './fields.js';
 
-/** Returns text pieces in the same shape as pdf.js gives them, so paragraphs() and tableFromText() can read them. */
-export async function wordsNow(P) {
+/** Words from the Text tool on one page, one entry per line, without any that sit under a black box. */
+function typedBits(P) {
+  const out = [], black = boxesOn(P.num);
+  for (const a of S.annots) {
+    if (a.page !== P.num || a.type !== 'text' || !a.text.trim()) continue;
+    a.text.split('\n').forEach((text, i) => text.trim() && out.push({ text, x: a.x, y: a.y + i * a.size * 1.2, w: text.length * a.size * .5, h: a.size, size: a.size }));
+  }
+  return out.filter(e => !black.some(b => touch(e, b)));
+}
+
+/** For scanned pages: the words read from the picture that still show, and what was typed on top (as plain text). */
+export const scanWords = P => (openWords(P.num, S.ocr[P.num]) || []).filter(w => !coversOn(P).some(c => touch(w, c)));
+export const typedOn = P => typedBits(P).map(e => e.text).join('\n');
+export const coversOn = P => S.annots.filter(a => a.page === P.num && a.type === 'whiteout');
+
+/** Returns text pieces in the same shape as pdf.js gives them, so paragraphs() and tableFromText() can read them.
+ *  answers: false leaves out the form boxes (the AI Assistant gets those as a list of its own). */
+export async function wordsNow(P, { answers = true } = {}) {
   const raw = (P.text || await P.page.getTextContent()).items, own = openItems(P, raw);
   if (!raw.some(i => i.str?.trim())) return own;   // a scan: it gets read from its picture, answers and all
-  const black = boxesOn(P.num), marks = S.annots.filter(a => a.page === P.num), covers = marks.filter(a => a.type === 'whiteout');
-  const { names } = await hiddenSpots();
-  const add = shownAnswers(P, names).map(a => ({ ...a, field: true }));
-  for (const a of marks) {
-    if (a.type !== 'text' || !a.text.trim()) continue;
-    a.text.split('\n').forEach((text, i) => text.trim() && add.push({ text, x: a.x, y: a.y + i * a.size * 1.2, w: text.length * a.size * .5, h: a.size, size: a.size }));
-  }
+  const black = boxesOn(P.num), covers = coversOn(P);
+  const add = answers ? shownAnswers(P, (await hiddenSpots()).names).map(a => ({ ...a, field: true })) : [];
+  add.push(...typedBits(P));
   const extra = add.filter(e => !black.some(b => touch(e, b))).sort((a, b) => a.y - b.y || a.x - b.x);
   if (!extra.length && !covers.length) return own;
 

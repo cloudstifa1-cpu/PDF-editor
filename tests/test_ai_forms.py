@@ -98,6 +98,31 @@ try:
             check('old AI replies are not sent again after a black-out', len(sent[-1]['contents']) == 3, len(sent[-1]['contents']))
             g.click('#btnAI'); g.wait_for_timeout(300); check('but they still show on the screen', g.locator('#chat .ai-msg').count() >= 6)
 
+            # words added with the Text tool or changed with Edit text
+            def mark(g, js): g.evaluate("async () => { const { S, addAnnots } = await import('/js/app.js'); " + js + " }")
+            def reading(g):
+                g.click('#btnMenu'); g.click('#menu [data-act="reader"]'); g.wait_for_timeout(700); r = g.inner_text('#readerText'); g.click('#readerClose'); return r
+            CHANGE = '''const t = (await S.pages[0].page.getTextContent()).items.filter(i => i.str.trim())[1], x = t.transform[4], y = S.pages[0].h - t.transform[5], h = t.height;
+              addAnnots([{ type: 'whiteout', page: 1, x: x - 1, y: y - h * .95, w: t.width + 2, h: h * 1.25 }, { type: 'text', page: 1, x, y: y - h, size: h, color: '#000000', text: 'and it is due on FRIDAY.' }]);'''
+            g = start('new.pdf'); t = ask(g); check('before the change the AI gets the old words', 'first day' in t, t)
+            mark(g, CHANGE + "addAnnots([{ type: 'text', page: 1, x: 60, y: 740, size: 12, color: '#000000', text: 'ADDED LINE' }]);")
+            t = ask(g); check('the AI gets added and changed words, even after an earlier question', 'ADDED LINE' in t and 'due on FRIDAY' in t and 'first day' not in t, t)
+            check('changing words does not make the AI forget the chat', len(sent[-1]['contents']) == 5, len(sent[-1]['contents']))
+            r = reading(g); check('Reading mode shows added and changed words', 'ADDED LINE' in r and 'due on FRIDAY' in r and 'first day' not in r, r)
+            g.click('#btnUndo'); g.click('#btnUndo'); t = ask(g); r = reading(g); check('Undo brings the old words back in both', all('first day' in v and 'ADDED LINE' not in v for v in (t, r)), t + r)
+            mark(g, "addAnnots([{ type: 'text', page: 1, x: 60, y: 700, size: 12, color: '#000000', text: 'TYPEDSECRET' }, { type: 'redact', page: 1, x: 50, y: 690, w: 200, h: 40 }]);")
+            check('typed words under a black box are never sent or shown', 'TYPEDSECRET' not in ask(g) and 'TYPEDSECRET' not in reading(g))
+
+            g = start('form.pdf'); fill(g, 250, 62, 'Raven Ashley'); r = reading(g); check('Reading mode shows form answers', 'Full name Raven Ashley' in r, r)
+            t = ask(g); check('the AI gets each answer once', t.count('Raven Ashley') == 1, t)
+
+            g = start('/tmp/ai_scan.pdf'); mark(g, f"addAnnots([{{ type: 'text', page: 1, x: {60 / q}, y: {300 / q}, size: 12, color: '#000000', text: 'TYPED ON SCAN' }}]);")
+            check('words typed on a scanned page are sent too', 'TYPED ON SCAN' in ask(g))
+            before = blue(); mark(g, f"addAnnots([{{ type: 'whiteout', page: 1, x: {90 / q}, y: {90 / q}, w: {220 / q}, h: {120 / q} }}]);")
+            check('whited-out spots are covered in pictures of scanned pages', before > 1000 and blue() == 0)
+            mark(g, "S.ocr[1] = [{ text: 'Scanword', x: 20, y: 500, w: 60, h: 12 }];")
+            r = reading(g); t = ask(g); check('scanned pages with read words keep typed words, in both', all('Scanword' in v and 'TYPED ON SCAN' in v for v in (r, t)), r + t)
+
             g = start('new.pdf'); check('a PDF without boxes gets no answers part', 'form boxes' not in ask(g))
         except Exception as e: check('steps run', False, str(e)[:500])
         b.close()

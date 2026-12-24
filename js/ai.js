@@ -1,6 +1,7 @@
 // AI Assistant: ask about the open PDF, summarize it, and write new content.
 // Uses the person's own Gemini or Claude key, stored only on this device.
-import { openItems, openWords, touch } from './redact.js';
+import { touch } from './redact.js';
+import { wordsNow, scanWords, typedOn, coversOn } from './pagewords.js';
 import { S, addAnnots } from './app.js';
 import { answersForAI, hiddenSpots } from './fields.js';
 import { paragraphs } from './reader.js';
@@ -156,7 +157,8 @@ const pickDefault = (p, list) => p === 'gemini'
 /** The page words (kept until a black box changes them) plus the form answers, read fresh for every question. */
 async function docParts() {
   const hidden = await hiddenSpots(), black = JSON.stringify([...hidden.spots]);
-  if (S.aiBlack !== black) { S.aiDoc = null; S.aiBlack = black; }
+  const marks = black + JSON.stringify(S.annots.filter(a => a.type === 'text' || a.type === 'whiteout')) + Object.entries(S.ocr).map(([n, w]) => n + ':' + w.length);   // the kept page words are only good until one of these changes
+  if (S.aiMarks !== marks) { S.aiDoc = null; S.aiMarks = marks; }
   // something was hidden since the last question: earlier questions and replies may repeat it, so they stay on screen but aren't sent again
   if (S.chat && (S.chat.black ?? black) !== black) S.chat.slice(0, -1).forEach(m => (m.old = true));
   if (S.chat) S.chat.black = black;
@@ -172,15 +174,17 @@ async function pageParts({ spots }) {
   let chars = 0, pics = 0, cut = 0;
   for (const P of S.pages) {
     busy(`Reading page ${P.num} of ${S.pages.length}…`);
-    let t = paragraphs(openItems(P, (P.text || await P.page.getTextContent()).items)).map(x => x.text).join('\n');
-    if (!t && S.ocr[P.num]) t = openWords(P.num, S.ocr[P.num]).filter(w => !spots.get(P.num).some(b => touch(w, b))).map(w => w.text).join(' ');
+    let t = paragraphs(await wordsNow(P, { answers: false })).map(x => x.text).join('\n');
+    const typed = t ? '' : typedOn(P);
+    if (!t && S.ocr[P.num]) t = [scanWords(P).filter(w => !spots.get(P.num).some(b => touch(w, b))).map(w => w.text).join(' '), typed].filter(Boolean).join('\n');
     if (!t && pics < 12) {   // scanned page with no text: let the AI look at it
-      const im = await pageImage(S.pdf, P.num, 100, 'image/jpeg', 0.7, spots.get(P.num));
+      const im = await pageImage(S.pdf, P.num, 100, 'image/jpeg', 0.7, [...coversOn(P).map(c => ({ ...c, fill: '#fff' })), ...spots.get(P.num)]);
       const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(im.blob); });
-      parts.push({ text: `\n[Page ${P.num}] (scanned picture of the page)` }, { image: b64 });
+      parts.push({ text: `\n[Page ${P.num}] (scanned picture of the page)${typed ? `\nTyped on top of this page:\n${typed}` : ''}` }, { image: b64 });
       pics++;
       continue;
     }
+    t ||= typed;
     if (chars + t.length > max) { cut = P.num; break; }
     chars += t.length;
     parts.push({ text: `\n[Page ${P.num}]\n${t || '(no text on this page)'}` });

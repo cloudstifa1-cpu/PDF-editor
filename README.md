@@ -103,6 +103,9 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 ## Build 10 — Exports keep what you typed (done)
 - Word, Excel and PowerPoint exports now include form answers, check marks, words added with the Text tool and words you changed.
 
+## Build 11 — Reading mode and AI see your changes (done)
+- Both now see words added with the Text tool, words you changed, and whited-out spots. Reading mode shows form answers too.
+
 ## Build 7 — More files and alphabets (done)
 - Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
 - Old .doc and .ppt files open (words only).

@@ -1,7 +1,7 @@
 // Mobile reading mode: pulls the text out of the PDF and shows it as big, wrapping text.
 import { S } from './app.js';
 import { $, esc } from './ui.js';
-import { openItems, openWords } from './redact.js';
+import { wordsNow, scanWords, typedOn } from './pagewords.js';
 
 let size = +localStorage.getItem('readerSize') || 20;
 let runId = 0;
@@ -53,9 +53,9 @@ export async function openReader() {
   for (let n = 1; n <= S.pages.length; n++) {
     if (id !== runId) return;               // closed
     const P = S.pages[n - 1];
-    const tc = P.text || await P.page.getTextContent();
-    let paras = paragraphs(openItems(P, tc.items)).map(p => p.text);
-    if (!paras.length && S.ocr[n]) paras = [openWords(n, S.ocr[n]).map(w => w.text).join(' ')];
+    let paras = paragraphs(await wordsNow(P)).map(p => p.text);
+    if (id !== runId) return;
+    if (!paras.length) paras = [scanWords(P).map(w => w.text).join(' '), ...typedOn(P).split('\n')].filter(Boolean);
     const sec = document.createElement('section');
     sec.id = 'r' + n;
     sec.innerHTML = `<h3>Page ${n}</h3>` + (paras.length

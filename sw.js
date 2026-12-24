@@ -1,6 +1,6 @@
 // Offline support. App files: try network first (so updates show up), fall back to cache.
 // Big library files: cache first (they never change for a given version).
-const CACHE = 'pdf-editor-v33';
+const CACHE = 'pdf-editor-v34';
 const SHELL = [
   './', 'index.html', 'convert.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/ui.js', 'js/export.js', 'js/forms.js', 'js/fields.js', 'js/pagewords.js', 'js/reader.js', 'js/ocr.js', 'js/create.js', 'js/signature.js',

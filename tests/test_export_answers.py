@@ -60,6 +60,8 @@ try:
 
             g = start('scan.pdf'); g.evaluate("async () => { const { addAnnots } = await import('/js/app.js'); addAnnots([{ type: 'text', page: 1, x: 60, y: 60, size: 12, color: '#000000', text: 'x' }]); }")
             s = str(word(export(g, 'word'))); check('Word: a scanned page with something typed on it is still read', 'garden fence' in s, s)
+            g.evaluate("async () => { const { S } = await import('/js/app.js'); S.ocr[1] = [{ text: 'Scanword', x: 20, y: 500, w: 60, h: 12 }]; S.annots.find(a => a.type === 'text').text = 'TYPED ON SCAN'; }")
+            z = export(g, 'ppt'); n = ' '.join(z.read(f).decode() for f in z.namelist() if 'notesSlide' in f); check('PowerPoint: scanned pages keep typed words', 'Scanword' in n and 'TYPED ON SCAN' in n)
         except Exception as e: check('steps run', False, str(e)[:500])
         b.close()
 finally: srv.terminate()
