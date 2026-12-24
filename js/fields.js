@@ -230,6 +230,19 @@ export async function answersForAI({ names: hidden } = { names: new Set() }) {
   return out;
 }
 
+/** The answers on one page as text with a place, for the exports. Call hiddenSpots() first: it loads the boxes and says which names to leave out. */
+export function shownAnswers(p, hidden) {
+  const out = [];
+  for (const f of [...(p.fields || []), ...(p.locked || [])]) {
+    if (hidden.has(f.name) || f.kind === 'sign') continue;
+    const v = valueOf(f), at = { x: f.x, y: f.y, w: f.w, h: f.h };
+    if (f.kind === 'check') out.push({ ...at, mark: true, text: v === f.on ? '☑' : '☐' });
+    else if (f.kind === 'radio') out.push({ ...at, mark: true, text: v === f.on ? '◉' : '○' });
+    else if (String(v ?? '').trim()) out.push({ ...at, text: String(v) });
+  }
+  return out;
+}
+
 /* ---------------- Saving ---------------- */
 
 /** Letters no built-in font has (Chinese, Arabic, emoji…): the box shows a sharp picture of the answer, and still holds the real words. */

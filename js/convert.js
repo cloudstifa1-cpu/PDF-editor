@@ -2,7 +2,8 @@
 import { S, pdfjsLib } from './app.js';
 import { buildPdf } from './export.js';
 import { paragraphs } from './reader.js';
-import { openItems, openWords } from './redact.js';
+import { openWords } from './redact.js';
+import { wordsNow } from './pagewords.js';
 import { readScan } from './ocr.js';
 import { $, openSheet, closeSheet, toast, busy, loadScript, deliver } from './ui.js';
 
@@ -61,10 +62,7 @@ export async function pageImage(doc, n, dpi, type = 'image/jpeg', quality = 0.82
 const blobBytes = async b => new Uint8Array(await b.arrayBuffer());
 const blobB64 = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
 
-async function pageText(n) {
-  const P = S.pages[n - 1];
-  return openItems(P, (P.text || await P.page.getTextContent()).items);
-}
+const pageText = n => wordsNow(S.pages[n - 1]);
 
 function optionsSheet(title, html, run) {
   const body = openSheet(`<h2>${title}</h2>${html}

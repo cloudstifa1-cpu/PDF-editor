@@ -100,6 +100,9 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 - Ask about the answers in form boxes, including ones you just typed and haven't saved, or ask which boxes are still empty.
 - Password boxes and anything under a black box are never sent to the AI.
 
+## Build 10 — Exports keep what you typed (done)
+- Word, Excel and PowerPoint exports now include form answers, check marks, words added with the Text tool and words you changed.
+
 ## Build 7 — More files and alphabets (done)
 - Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
 - Old .doc and .ppt files open (words only).
