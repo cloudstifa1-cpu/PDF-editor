@@ -44,6 +44,7 @@ jobs:
           python tests/test_pinch.py
           python tests/test_keepform.py
           python tests/test_device.py
+          python tests/test_office_look.py
 
       - name: Word / Excel / PowerPoint to PDF test
         run: python tests/test_office.py

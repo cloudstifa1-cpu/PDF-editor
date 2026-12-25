@@ -1,4 +1,4 @@
-// Old Word (.doc) and PowerPoint (.ppt) files: pulls out the words. The old look (fonts, pictures) isn't kept.
+// Old Word (.doc) and PowerPoint (.ppt) files. oldword.js and oldslides.js keep their look; when a file is too odd for them, at least the words come out.
 import { Writer } from './templates.js';
 import { loadScript } from './ui.js';
 
@@ -59,12 +59,16 @@ export async function oldToPdf(bytes, ext) {
   const get = await openOld(bytes);
   if (ext === 'doc') {
     const main = get('WordDocument'); if (!main) throw new Error('This is not a Word file.');
+    try { const [{ docToDocx }, { officeToPdf }] = await Promise.all([import('./oldword.js'), import('./office.js')]); return await officeToPdf(await docToDocx(main, get), 'x.docx'); }   // with its own look
+    catch (e) { console.warn('words only', e); }
     const text = docText(main, get), w = await Writer.create([612, 792], 72); await w.letters(text);
     w.f.sreg = await w.doc.embedFont(PDFLib.StandardFonts.TimesRoman);
     text.split('\f').forEach((part, i) => { if (i) w.newPage(); for (const p of part.replace(/\r$/, '').split('\r')) if (p.trim()) w.text(p, { font: 'sreg', size: 12, lead: 1.2, after: 6 }); else w.gap(12); });
     return w.save();
   }
   const main = get('PowerPoint Document'); if (!main) throw new Error('This is not a PowerPoint file.');
+  try { const [{ pptToPptx }, { pptxToPdf }] = await Promise.all([import('./oldslides.js'), import('./slides.js')]); return await pptxToPdf(await pptToPptx(main, get)); }
+  catch (e) { console.warn('words only', e); }
   const slides = pptText(main), w = await Writer.create([720, 540], 48); await w.letters(slides.flat().join(' '));
   slides.forEach((s, i) => { if (i) w.newPage(); s.forEach((t, k) => w.text(t, k ? { size: 18, after: 10 } : { font: 'bold', size: 28, after: 16 })); });
   return w.save();

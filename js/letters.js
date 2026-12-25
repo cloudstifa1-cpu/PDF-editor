@@ -27,7 +27,7 @@ export class Letters {
     return L;
   }
   std(c) { return (c >= ' ' && c <= '~') || (c >= '\u00A0' && c <= '\u00FF' && c !== '\u00AD') || WIN.has(c); }
-  look(font) { const n = font.name || ''; return { serif: /Times/.test(n), mono: /Courier/.test(n), bold: /Bold/.test(n), ital: /Oblique|Italic/.test(n) }; }
+  look(font) { const n = font.name || ''; return { serif: /Times|Caladea|Gelasio/.test(n), mono: /Courier/.test(n), bold: /Bold/.test(n), ital: /Oblique|Italic/.test(n) }; }
   uniOf(font) { const l = this.look(font); return this.uni[(l.serif ? 'serif' : 'sans') + (l.bold ? '-bold' : '')]; }
   face(font) {                                             // stand-in "font" that measures letters drawn as pictures
     let f = this.faces.get(font); if (f) return f;
@@ -42,8 +42,8 @@ export class Letters {
     for (const c0 of String(text)) {
       let c = c0, kind;
       if (last && last.kind === 2 && (JOIN.test(c) || (c === ' ' && RTL.test(last.t)))) { last.t += c; continue; }
-      if (c >= ' ' && c <= '~' || this.std(c)) kind = 0;
-      else if (c in swap) { c = swap[c]; kind = 0; if (!c) continue; }
+      if ((c >= ' ' && c <= '~' || this.std(c)) && (!font.evHas || font.evHas.has(c.codePointAt(0)))) kind = 0;
+      else if (c in swap && !this.std(c)) { c = swap[c]; kind = 0; if (!c) continue; }
       else if (c < ' ') continue;
       else if (this.has?.has(c.codePointAt(0)) && !RTL.test(c)) kind = 1;
       else kind = 2;

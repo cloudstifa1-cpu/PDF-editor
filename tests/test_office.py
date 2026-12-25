@@ -64,9 +64,9 @@ async def main():
               } return out; }""")
             p1 = pp[0]
             font = lambda word: next((t['f'] for t in p1 if word in t['s']), 'MISSING')
-            for word, want in (('Plain start', 'Times-Roman'), ('boldword', 'Times-Bold'), ('italicword', 'Times-Italic'), ('bothword', 'Times-BoldItalic'),
-                               ('believ', 'Times-Bold'), ('able, H', 'Times-Roman'), ('boldinbullet', 'Times-Bold'), ('cell plain', 'Times-Roman'), ('boldcell', 'Times-Bold')):
-                check(f'Word: "{word}" keeps its own style', font(word) == want, font(word))
+            for word, want in (('Plain start', 'Caladea-Regular'), ('boldword', 'Caladea-Bold'), ('italicword', 'Caladea-Italic'), ('bothword', 'Caladea-BoldItalic'),
+                               ('believ', 'Caladea-Bold'), ('able, H', 'Caladea-Regular'), ('boldinbullet', 'Caladea-Bold'), ('cell plain', 'Caladea-Regular'), ('boldcell', 'Caladea-Bold')):
+                check(f'Word: "{word}" keeps its own style', font(word).startswith(want + '-'), font(word))
             it = {k: next(t for t in p1 if k in t['s']) for k in ('bigword', 'blueword', 'un', 'believ', 'able, H', 'spancell', 'lastcell')}
             check('Word: bigger letters stay bigger', it['bigword']['h'] > it['blueword']['h'] * 1.5)
             check('Word: a word that is part bold is not split apart', abs(it['believ']['x'] + it['believ']['w'] - it['able, H']['x']) < 1 and it['believ']['y'] == it['able, H']['y'])
