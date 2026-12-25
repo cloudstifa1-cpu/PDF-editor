@@ -1,11 +1,12 @@
 // Type straight into a PDF's form boxes on the page. An answer is kept as a mark in S.annots
 // ({type:'field', name, kind, value}), so Undo, tabs and "unsaved changes" work; saving puts it in the real form box.
-import { S, addAnnots, setAnswer } from './app.js';
+import { S, addAnnots, setAnswer, drawAnnots as redraw } from './app.js';
 import { $, openSheet, closeSheet, esc, toast } from './ui.js';
 import { chooseSignature } from './signature.js';
 import { marksFrom } from './marks.js';
 import { boxesOn, touch, placeOf, openItems } from './redact.js';
 import { Letters, isRTL } from './letters.js';
+import { rulesOf, tidy, lookOf, totals } from './formulas.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const make = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
@@ -23,7 +24,7 @@ export async function loadFields(p) {
     const kind = a.fieldType === 'Tx' ? 'text' : a.checkBox ? 'check' : a.radioButton ? 'radio' : a.fieldType === 'Ch' ? 'choice' : a.fieldType === 'Sig' ? 'sign' : null;
     if (!kind) continue;
     const [x0, y0, x1, y1] = p.vp.convertToViewportRectangle(a.rect);
-    (a.readOnly ? locked : list).push({ kind, name: a.fieldName, says: (a.alternativeText || '').trim(), secret: kind === 'text' && !!(a.fieldFlags & 8192),   /* 8192 = password box */
+    (a.readOnly ? locked : list).push({ kind, id: a.id, ...rulesOf(a.actions), own: kind === 'choice' && !!(a.fieldFlags & 262144),   /* own = you may type your own answer */ name: a.fieldName, says: (a.alternativeText || '').trim(), secret: kind === 'text' && !!(a.fieldFlags & 8192),   /* 8192 = password box */
       x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0),
       on: a.exportValue || a.buttonValue, multi: !!a.multiLine, many: !!a.multiSelect, max: a.maxLen || 0, align: a.textAlignment || 0,
       turn: (p.vp.rotation - (a.rotation || 0) + 360) % 360,
@@ -32,11 +33,29 @@ export async function loadFields(p) {
         ? (v => (a.options || []).find(o => o.exportValue === v)?.displayValue ?? v ?? '')([a.fieldValue].flat()[0]) : a.fieldValue });
   }
   p.locked = locked; p.links = links; p.marks = marks;
-  return (p.fields = list);
+  p.fields = list; if ([...list, ...locked].some(f => f.calc)) S.adds ||= true;
+  return list;
 }
 
 const answerOf = f => S.annots.find(a => a.type === 'field' && a.name === f.name);
 const valueOf = f => { const a = answerOf(f); return a ? a.value : f.was; };
+
+/** Boxes that add up others: works them out again after an answer changed. Goes in the same Undo step. */
+let adding = Promise.resolve();
+export const settled = () => adding;
+export function addUp() {
+  const work = order => {
+    const list = totals(valueOf, order || []); if (!list.length) return;
+    for (const { f, page, value } of list) { S.annots = S.annots.filter(a => a.type !== 'field' || a.name !== f.name); S.annots.push({ id: 'sum:' + f.name, type: 'field', ...answerFor(f, value, page) }); }
+    redrawForms();
+  };
+  if (!S.adds && S.pages.every(p => p.fields)) return;
+  const pdf = S.pdf, step = S.undo.length, ready = S.pages.every(p => p.fields) && S.sumOrder; if (ready) return work(S.sumOrder);
+  adding = (async () => {
+    for (const p of S.pages) if (!p.fields) await loadFields(p).catch(() => { p.fields ||= []; });
+    S.sumOrder = (await pdf.getCalculationOrderIds().catch(() => null)) || []; if (S.pdf === pdf && S.undo.length === step) work(S.sumOrder);
+  })();
+}
 
 /** The form box at a spot, or the closest one within a fingertip. */
 export function fieldAt(p, x, y) {
@@ -78,9 +97,9 @@ function linesOf(boxW, text, size, wide = helvWide) {
 
 /** Draws the tappable boxes and the new answers. Returns one group, or null if the page has no boxes. */
 export function drawFields(p) {
-  if (!p.fields?.length) return null;
+  const extra = (p.locked || []).filter(f => S.tool === 'boxes' || answerOf(f)); if (!p.fields?.length && !extra.length) return null;
   const g = make('g', { class: 'fields' });
-  for (const f of p.fields) {
+  for (const f of [...p.fields, ...extra]) {
     const a = answerOf(f);
     if (a) g.appendChild(make('rect', { x: f.x + 1, y: f.y + 1, width: Math.max(0, f.w - 2), height: Math.max(0, f.h - 2), fill: '#fff' }));
     g.appendChild(make('rect', { class: 'field-box', x: f.x, y: f.y, width: f.w, height: f.h }));
@@ -93,7 +112,7 @@ export function drawFields(p) {
       continue;
     }
     // drawn around the middle of the box, so answers on turned pages lie the same way as the box
-    const { size, lines, w, h } = fit(f, a.value), x = f.align === 1 ? 0 : f.align === 2 ? w / 2 - 3 : 3 - w / 2;
+    const { size, lines, w, h } = fit(f, a.look ?? a.value), x = f.align === 1 ? 0 : f.align === 2 ? w / 2 - 3 : 3 - w / 2;
     const t = make('text', { class: 'field-value', transform: `translate(${f.x + f.w / 2} ${f.y + f.h / 2}) rotate(${f.turn})`,
       y: f.multi ? 3 - h / 2 + size * .8 : size * .35, 'font-size': size, fill: '#000',
       'font-family': 'Helvetica,Arial,sans-serif', 'text-anchor': ['start', 'middle', 'end'][f.align] || 'start' });
@@ -163,10 +182,11 @@ export async function openField(p, f) {
   }
   if (f.many) return (await import('./forms.js')).openForms();   // several choices at once: use the full list
   const now = valueOf(f);
-  const body = openSheet(`<h2>Pick one</h2>${f.options.map((o, i) => `<button class="btn row${o === now ? ' primary' : ''}" data-o="${i}">${esc(o)}</button>`).join('')}
+  const body = openSheet(`<h2>Pick one</h2>${f.own ? `<label for="ownAnswer">Or type your own answer</label><input type="text" id="ownAnswer" value="${esc(f.options.includes(now) ? '' : now)}"><button class="btn" id="useOwn">Use my answer</button>` : ''}${f.options.map((o, i) => `<button class="btn row${o === now ? ' primary' : ''}" data-o="${i}">${esc(o)}</button>`).join('')}
     <div class="actions"><button class="btn" id="none">Leave empty</button><button class="btn" id="cancel">Cancel</button></div>`);
   const pick = value => { closeSheet(); if (value !== now) setAnswer({ name: f.name, kind: 'choice', value, page: p.num }); };
   body.querySelectorAll('[data-o]').forEach(b => (b.onclick = () => pick(f.options[+b.dataset.o])));
+  if (f.own) $('#useOwn', body).onclick = () => { const t = $('#ownAnswer', body).value.trim(); t ? pick(f.options.find(o => o.toLowerCase() === t.toLowerCase()) || t) : toast('Type your answer first.'); };
   $('#none', body).onclick = () => pick(''); $('#cancel', body).onclick = closeSheet;
 }
 
@@ -196,6 +216,7 @@ export async function hiddenSpots() {
   return { names, spots };
 }
 
+const redrawForms = () => S.pages.forEach(p => (p.fields?.length || p.locked?.length) && redraw(p));
 const wordsIn = t => (t || '').toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || [];
 
 /** Every form box once, with a readable label and its answer right now. Password boxes and anything under a black box stay out. */
@@ -266,7 +287,7 @@ export async function boxesToFill({ names } = { names: new Set() }) {
       Object.assign(info, { type: 'choice', options: picks.map(p => p[1]) });
       read = v => {
         if (!v.trim()) return null;
-        const p = picks.find(p => same(p[1], v)) || picks.find(p => same(String(p[0]), v)); if (!p) return { why: `"${v}" is not one of the choices` };
+        const p = picks.find(p => same(p[1], v)) || picks.find(p => same(String(p[0]), v)) || (f.own && [v.trim(), v.trim()]); if (!p) return { why: `"${v}" is not one of the choices` };
         return p[0] === now ? null : { show: p[1], answer: { ...base, kind: f.kind === 'choice' ? 'choice' : 'button', value: p[0] } };
       };
     }
@@ -275,9 +296,10 @@ export async function boxesToFill({ names } = { names: new Set() }) {
   return out;
 }
 /** A typed answer, with smaller letters when it wouldn't fit. */
-function textAnswer(f, value, page) {
-  const { size } = fit(f, value);
-  return { name: f.name, kind: 'text', value, page, ...(f.size && size < f.size ? { size: Math.floor(size * 2) / 2 } : {}) };
+const textAnswer = (f, text, page) => answerFor(f, f.multi ? text : tidy(f, text), page);
+function answerFor(f, value, page) {
+  const look = lookOf(f, value), { size } = fit(f, look);
+  return { name: f.name, kind: 'text', value, page, ...(look !== value ? { look } : {}), ...(f.size && size < f.size ? { size: Math.floor(size * 2) / 2 } : {}) };
 }
 
 /** The answers on one page as text with a place, for the exports. Call hiddenSpots() first: it loads the boxes and says which names to leave out. */
@@ -288,7 +310,7 @@ export function shownAnswers(p, hidden) {
     const v = valueOf(f), at = { x: f.x, y: f.y, w: f.w, h: f.h };
     if (f.kind === 'check') out.push({ ...at, mark: true, text: v === f.on ? '☑' : '☐' });
     else if (f.kind === 'radio') out.push({ ...at, mark: true, text: v === f.on ? '◉' : '○' });
-    else if (String(v ?? '').trim()) out.push({ ...at, text: String(v) });
+    else if (String(v ?? '').trim()) out.push({ ...at, text: lookOf(f, v) });
   }
   return out;
 }
@@ -389,10 +411,11 @@ export async function applyAnswers(doc, annots) {
         if (a.value !== 'Off' && !hit) { if (!f.check) throw new Error('no such choice'); f.check(); } else f.acroField.dict.set(L.PDFName.of('V'), on);
         continue;
       }
-      if (a.kind === 'choice') { if (a.value) f.select(a.value); else f.clear(); } else { f.setText(a.value); if (a.size) f.setFontSize(a.size); }
+      if (a.kind === 'choice') { if (a.value) f.select(a.value); else f.clear(); } else { f.setText(a.look ?? a.value); if (a.size) f.setFontSize(a.size); }
       const runs = letters.runs(helv, a.value), font = runs.every(r => r.f === helv) ? helv : letters.uni.sans;
       if (runs.some(r => r.f.pic) || !font) { await pictureLook(doc, f, a); form.markFieldAsClean(f.ref); } else { shrink(f, a, font); f.updateAppearances(font); }
       if (a.kind === 'choice' && a.value) storeChoice(form, f);
+      if (a.look != null) { f.acroField.dict.set(L.PDFName.of('V'), L.PDFHexString.fromText(a.value)); form.markFieldAsClean(f.ref); }   // shows "$5.00", holds 5
     } catch (e) { console.warn('field', a.name, e); missed.push(a.name.split('.').pop()); }
   }
   if (missed.length) setTimeout(() => toast('⚠ These answers could not be saved: ' + missed.join(', '), 9000), 1200);   // after the "Saved" message

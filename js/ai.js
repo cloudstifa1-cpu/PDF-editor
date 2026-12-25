@@ -307,8 +307,8 @@ export function openAI() {
   }
 
   const fillBtn = $('#aiFill', body);
-  fillBtn.onclick = () => { if (!running) openFill(); };
-  hiddenSpots().then(boxesToFill).then(b => { fillBtn.hidden = !b.length; }).catch(() => {});
+  let any = true; fillBtn.onclick = async () => { if (running) return; if (!any) { closeSheet(); const { findAll } = await import('./boxes.js'); if (!await findAll()) return; } openFill(); };   // a plain form: its blanks become boxes first
+  hiddenSpots().then(boxesToFill).then(b => { any = !!b.length; fillBtn.hidden = false; }).catch(() => {});
   $('#send', body).onclick = () => ask(q.value);
   q.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ask(q.value); });
   $('#x', body).onclick = closeSheet;

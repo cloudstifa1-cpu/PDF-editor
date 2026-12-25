@@ -10,7 +10,7 @@ A private PDF app that runs in the browser on phones, desktops and laptops. File
 - Save to device and Share
 - Mobile reading mode: big wrapping text, adjustable size
 - Advanced edit: edit text (covers the old words, types new ones), add images, cover areas, create PDFs from blank pages or photos
-- OCR: turns a scanned page into text you can copy, and makes it searchable when saved (works offline)
+- OCR: reads one page or the whole file in 13 languages, and makes it searchable when saved (works offline)
 
 ### Known limits
 - "Edit text" covers old words with white and writes new text on top. The old words are still inside the file underneath — not a secure way to hide private info (real redaction is a later build).
@@ -117,3 +117,7 @@ pdf.js (viewing), @cantoo/pdf-lib (saving, forms, passwords), Tesseract.js (OCR)
 - Greek, Russian, Polish and other European letters, plus Chinese, Arabic, Hebrew and emoji, in Word, Excel, PowerPoint and added text.
 - Old .doc and .ppt files open (words only).
 - "Open with" on Android also takes old Word/PowerPoint and locked .pdflock files.
+
+## Build 14 — Finishing the gaps (Dec 25)
+- v5.7 to v6.1: Black out cleans the whole file, Redo and saved-as-you-go work, find, bookmarks, links, copy, print, Edit text keeps its look, comments can be changed after reopening, whole-file OCR in 13 languages, real tables in Word.
+- v6.2: Fill finds the blanks on plain and scanned forms and turns them into boxes. Make boxes: text, tick boxes, numbers, totals, dates, lists, signatures. Money, totals, dates and phone numbers work by themselves. My details fills in your name and address. Lists can take your own answer. AI fills plain forms too.

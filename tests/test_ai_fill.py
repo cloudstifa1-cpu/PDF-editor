@@ -85,7 +85,9 @@ try:
             stuck = {'old'}; g = begin(); g.wait_for_selector('#sheet #putIn'); check('AIs without the quick setting still work', len(tried) == 2, tried)
 
             g = start('choice.pdf'); reply[0] = answer(State='Texas'); tell(g, 'Texas'); g.click('#sheet #putIn'); v = values(save(g, 'c.pdf')); check("a list keeps the PDF's own value", v['state'] in ('TX', ['TX']), v)
-            g = start('new.pdf'); g.click('#btnAI'); g.wait_for_timeout(500); check('a PDF without form boxes has no fill button', not g.locator('#sheet #aiFill').is_visible())
+            g = start('new.pdf'); g.click('#btnAI'); g.wait_for_timeout(500); n = len(sent); g.click('#sheet #aiFill'); g.wait_for_timeout(1500); check('a PDF with nothing to fill in says so and sends nothing', 'No blanks' in g.inner_text('#toast') and len(sent) == n, g.inner_text('#toast'))
+            g = start('blanks.pdf'); reply[0] = answer(Full_name='Raven Ashley', Swimming=True); g.click('#btnAI'); g.click('#sheet #aiFill'); g.wait_for_selector('#sheet #details', timeout=20000); g.fill('#sheet #details', 'Raven, I swim'); g.click('#sheet #go'); g.wait_for_selector('#sheet #putIn'); g.click('#sheet #putIn'); g.wait_for_timeout(300)
+            v = values(save(g, 'plain.pdf')); check('a plain form: its blanks become boxes and the AI fills them', v.get('Full name') == 'Raven Ashley' and v.get('Swimming') == '/Yes' and v.get('Chess') != '/Yes', v)
             g = start('form.pdf', width=360, height=760); reply[0] = answer(Full_name='Raven Ashley', State='Texas'); tell(g, 'x'); check('phone: the check list fits the screen', g.evaluate("() => { const s = document.querySelector('#sheet'); return [...s.querySelectorAll('*')].every(e => e.getBoundingClientRect().right <= innerWidth + 1); }"))
             check('a tall box gets the printed words beside its top', 'Still empty: Notes' in g.inner_text('#sheet .fill-empty'), g.inner_text('#sheet .fill-empty'))
             check('phone: button words stay on one line', all(h < 70 for h in g.eval_on_selector_all('#sheet .actions .btn', 'e => e.map(x => x.offsetHeight)')))

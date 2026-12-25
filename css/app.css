@@ -230,8 +230,9 @@ input.ans::placeholder { color: #c5d3da; }
 .menu-top h2 { margin: 0; }
 #menu h3 { font-size: 18px; margin: 10px 0 5px; }
 .menu-group { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-#menu .btn.row { margin: 0; padding: 5px 8px 5px 18px; font-size: 16px; line-height: 1.15; min-height: 46px; }
-#menu .btn.row small { display: block; font: 600 15px/1.1 var(--body); letter-spacing: 0; margin-top: 1px; }
+.menu-group > .btn { min-width: 0; }
+#menu .btn.row, .menu-group .btn.row { margin: 0; padding: 5px 8px 5px 18px; font-size: 16px; line-height: 1.15; min-height: 44px; padding-block: 3px; }
+#menu .btn.row small, .menu-group .btn.row small { display: block; font: 600 15px/1.1 var(--body); letter-spacing: 0; margin-top: 1px; }
 @media (min-width: 700px) { .menu-group { grid-template-columns: repeat(4, 1fr); } }
 
 /* compare list: orange = taken out, blue = added (bright on dark) */

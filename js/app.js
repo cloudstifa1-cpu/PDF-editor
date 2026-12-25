@@ -10,7 +10,7 @@ import { FACES, cssFont, styleAt } from './textstyle.js';
 import { markAt, adopt, markSheet, openComments, goneOn } from './marks.js';
 import { openFind, closeFind, openBookmarks, linkAt, followLink, wordLayer, dropWords, copyPicked, copyPage } from './find.js';
 import { remember, forget, newId, offerBack, setKeeper } from './autosave.js';
-import { loadFields, fieldAt, drawFields, openField, keepTyping } from './fields.js';
+import { loadFields, fieldAt, drawFields, openField, keepTyping, addUp, settled } from './fields.js';
 import { openReader } from './reader.js';
 import { openOcr } from './ocr.js';
 import { openCreate } from './create.js';
@@ -145,7 +145,7 @@ export async function loadBytes(bytes, name, { keepAnnots = false, newTab = fals
     if (newTab && S.pdf && isDesktop()) { tabs[active] = snapshot(); active = tabs.length; tabs.push(null); }
     if (active < 0) { active = 0; tabs.push(null); }
     if (S.pdf) { S.pages.forEach(unrender); await S.pdf.destroy(); }
-    S.pdf = pdf; S.hasForm = null; const news = S.scrub; S.scrub = null; if (!prev) { S.warned = false; if (!keepAnnots) S.private = priv; }
+    S.pdf = pdf; S.hasForm = null; S.adds = S.sumOrder = null; const news = S.scrub; S.scrub = null; if (!prev) { S.warned = false; if (!keepAnnots) S.private = priv; }
     S.signed = hasWord(bytes, '/ByteRange'); S.limited = !pw && !!(await pdf.getPermissions());
     S.aiDoc = null;
     S.bytes = bytes; S.name = name; S.encrypted = encrypted; S.password = pw;
@@ -403,7 +403,7 @@ export function setAnswer(...list) {   // several at once = one Undo
     S.annots = S.annots.filter(b => b.type !== 'field' || b.name !== a.name);
     S.annots.push({ type: 'field', id: nextId++, ...a });
   }
-  S.pages.forEach(p => p.fields?.length && drawAnnots(p));
+  S.pages.forEach(p => p.fields?.length && drawAnnots(p)); addUp();
 }
 /** The full list (js/forms.js) wrote the answers into the file, so the ones waiting here are done. */
 export function dropAnswers() {
@@ -413,7 +413,7 @@ export function dropAnswers() {
 
 /* ---------------- Tools ---------------- */
 
-const DRAG_TOOLS = new Set(['select', 'highlight', 'pen', 'whiteout', 'redact']);
+const DRAG_TOOLS = new Set(['select', 'highlight', 'pen', 'whiteout', 'redact', 'boxes']);
 const HINTS = {
   hand: 'Move: scroll and read. Tap a form box to fill it in.',
   sign: 'Tap the page to put your signature there.',
@@ -426,6 +426,7 @@ const HINTS = {
   text: 'Tap where you want to type.',
   edittext: 'Tap a line of text to change it.',
   whiteout: 'Drag over an area to cover it with white.',
+  boxes: 'Make boxes people can type in. Drag where one goes, tap it to change it.',
   redact: 'Drag over private words. When you save, they are removed from the file for good.',
 };
 
@@ -467,6 +468,7 @@ $('#tools').addEventListener('click', async e => {
   if (tool === S.tool && ['highlight', 'pen', 'text'].includes(tool)) return styleSheet(tool);
   if (tool === 'fill' && S.tool === 'fill' && S.hasForm) return openForms();
   if (tool === 'copy' && S.tool === 'copy') return copyPage();
+  if (tool === 'boxes') return lazy('./boxes.js', 'openBoxes');
   setTool(tool);
   if (tool === 'fill') startFill();
   else if (tool === 'copy') toast(HINTS.copy, 4500);
@@ -492,7 +494,7 @@ $('#fileImg').addEventListener('change', async e => {
 
 /** Fill: go to the first form box, or let a tap type anywhere when the PDF has none. */
 async function startFill() {
-  const pdf = S.pdf; let first = null;
+  const pdf = S.pdf, asked = S.hasForm === false; let first = null;
   for (const p of S.pages) {
     const n = await loadFields(p).then(f => f.length, () => 0);
     if (S.pdf !== pdf) return;
@@ -500,6 +502,10 @@ async function startFill() {
   }
   S.hasForm = !!first;
   if (S.tool !== 'fill') return;
+  if (!first && !asked) {
+    const body = openSheet(`<h2>This PDF has no form boxes</h2><button class="btn primary big" id="findBlanks">Find the blanks for me</button><button class="btn big" id="typeAny">Type anywhere</button>`);
+    $('#findBlanks', body).onclick = () => lazy('./boxes.js', 'findThenFill'); $('#typeAny', body).onclick = () => { closeSheet(); toast('Tap anywhere on the page to type.', 3500); }; return;
+  }
   toast(first ? 'Tap a blue box to type in it.' : 'This PDF has no form boxes. Tap anywhere on the page to type.', 3500);
   if (first && !S.pages[(S.current || 1) - 1].fields?.length) first.el.scrollIntoView();
 }
@@ -556,7 +562,7 @@ function wireOverlay(p) {
     if (S.tool === 'pen') {
       drag = { kind: 'pen', pts: [[x, y]], tmp: el('polyline', { fill: 'none', stroke: S.style.pen, 'stroke-width': S.style.penW, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }) };
     } else {
-      drag = { kind: 'rect', x0: x, y0: y, tmp: el('rect', { fill: S.tool === 'whiteout' ? '#fff' : S.tool === 'redact' ? '#000' : S.style.hl, 'fill-opacity': S.tool === 'whiteout' ? 1 : S.tool === 'redact' ? .8 : .4, stroke: '#00e5ff', 'stroke-width': 1 }) };
+      drag = { kind: 'rect', x0: x, y0: y, tmp: el('rect', { fill: S.tool === 'whiteout' ? '#fff' : S.tool === 'redact' ? '#000' : S.tool === 'boxes' ? '#1787b8' : S.style.hl, 'fill-opacity': S.tool === 'whiteout' ? 1 : S.tool === 'redact' ? .8 : .4, stroke: '#00e5ff', 'stroke-width': 1 }) };
     }
     svg.appendChild(drag.tmp);
   });
@@ -599,6 +605,7 @@ function wireOverlay(p) {
     } else if (d.kind === 'rect') {
       d.tmp.remove();
       const [x, y] = ptOf(e, p);
+      if (S.tool === 'boxes') { if (e.type === 'pointerup') import('./boxes.js').then(m => m.boxDrawn(p, { x: d.x0, y: d.y0 }, { x, y })); return; }
       const r = { x: Math.min(x, d.x0), y: Math.min(y, d.y0), w: Math.abs(x - d.x0), h: Math.abs(y - d.y0) };
       if (r.w > 2 && r.h > 2) addAnnots([{ type: S.tool === 'whiteout' || S.tool === 'redact' ? S.tool : 'highlight', page: p.num, ...r, color: S.style.hl }]);
     } else if (d.kind === 'move') {
@@ -795,7 +802,7 @@ function fitText(text, size, width, high, look = {}) {
 const outName = () => S.name.replace(/\.pdf$/i, '') + (S.dirty ? '-edited' : '') + '.pdf';
 
 /** Signed or limited files: changing them has consequences the person should know about. Asked once per file. */
-function mayChange() {
+export function mayChange() {
   if (S.warned || !(S.signed || S.limited)) return true;
   const ok = confirm([S.signed && 'This PDF has a digital signature. Saving your changes will break the signature, so others will see it as not valid. Your original file stays signed.',
     S.limited && 'The owner of this PDF set limits on it (like no editing or no copying). The saved copy won\'t have those limits. Only go on if you are allowed to.'].filter(Boolean).join('\n\n') + '\n\nSave a changed copy?');
@@ -803,7 +810,7 @@ function mayChange() {
 }
 
 export async function getOutput() {
-  keepTyping();
+  keepTyping(); await settled();
   if (!S.pdf) { toast('Open a PDF first.'); return null; }
   if (!S.annots.length && !Object.keys(S.ocr).length && !S.dirty && !S.password) return S.bytes;   // nothing changed: the very same file, signature and all
   if (!mayChange()) return null;
@@ -857,6 +864,7 @@ const ACTIONS = {
   print: () => need() && lazy('./print.js', 'openPrint'),
   reader: () => S.pdf ? openReader() : toast('Open a PDF first.'),
   forms: () => S.pdf ? openForms() : toast('Open a PDF first.'),
+  details: () => lazy('./details.js', 'openDetails'),
   ocr: () => S.pdf ? openOcr(S.current || 1) : toast('Open a PDF first.'),
   create: () => openCreate(),
   convertfiles: () => openConvert(),

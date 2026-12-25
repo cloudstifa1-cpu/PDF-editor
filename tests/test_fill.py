@@ -39,7 +39,7 @@ try:
             check(f'{name}: opening words are honest about the AI Assistant', 'AI Assistant' in intro and 'Everything stays' not in intro and 'online' in intro, intro[-150:])
             order = g.eval_on_selector_all('.tool', 'e => e.map(x => x.dataset.tool)')
             check(f'{name}: Sign and Fill come right after Move', order[:3] == ['hand', 'sign', 'fill'], str(order))
-            check(f'{name}: no tool was lost', set(order) == set('hand sign fill select copy highlight pen note text edittext image whiteout redact'.split()))
+            check(f'{name}: no tool was lost', set(order) == set('hand sign fill select copy highlight pen note text edittext image whiteout redact boxes'.split()))
             check(f'{name}: no Save button before a file opens', not g.is_visible('#btnSave'))
             try:
                 opened(g, 'form.pdf')
@@ -129,7 +129,7 @@ try:
             g.goto(f'http://localhost:{PORT}/'); g.wait_for_timeout(300)
             try:
                 opened(g, 'new.pdf'); g.click('.tool[data-tool="fill"]'); g.wait_for_timeout(200)
-                check(f'{name}: Fill explains a PDF with no boxes', 'no form boxes' in g.inner_text('#toast'), g.inner_text('#toast'))
+                check(f'{name}: Fill explains a PDF with no boxes', 'no form boxes' in g.inner_text('#sheet').lower(), g.inner_text('#sheet')); g.click('#sheet #typeAny')
                 tap(g, 1, 200, 300); check(f'{name}: then a tap types anywhere', g.is_visible('#sheet #t')); g.click('#sheet #cancel')
                 g.on('dialog', lambda d: d.accept()); g.click('#btnMenu'); g.click('#menu [data-act="closepdf"]'); g.wait_for_timeout(300)
                 check(f'{name}: Save goes away when the PDF closes', not g.is_visible('#btnSave'))

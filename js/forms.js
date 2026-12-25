@@ -1,5 +1,5 @@
 // Fill fillable PDF form fields (text boxes, checkboxes, dropdowns, radio buttons).
-import { S, loadBytes, dropAnswers, fileState } from './app.js';
+import { S, loadBytes, dropAnswers, fileState, mayChange } from './app.js';
 import { applyAnswers, shownChoice, storeChoice } from './fields.js';
 import { openLib } from './export.js';
 import { $, openSheet, closeSheet, esc, toast, busy } from './ui.js';
@@ -58,6 +58,7 @@ export async function openForms() {
         else if (inp.value) f.select(inp.value); else f.clear();
       } catch (e) { console.warn('field', f.getName(), e); }
     });
+    if (!mayChange()) return;
     const flatten = $('#flat', body).checked;
     closeSheet();
     busy('Filling form…');
