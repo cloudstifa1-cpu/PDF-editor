@@ -22,5 +22,5 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | White-out over lines, shapes or logos that are drawn (not words or pictures) covers them but leaves the drawing in the saved file; Black out removes it | Adobe Acrobat (Edit PDF) |
 | White-out over a photo or scan turns that whole page into a picture when saved (words can still be searched, but not edited) | Adobe Acrobat (Edit PDF) |
 | AI form filling works on real form boxes only, not on blanks in plain or scanned forms | Some AI form-filling tools |
-| Black out: also clean files attached inside the PDF | Adobe Acrobat Pro |
+| Black out takes attached files out completely; it can't look inside them and keep the clean ones | Adobe Acrobat Pro |
 | Compare: differences in pictures, colors and layout (ours compares words) | Adobe Acrobat Pro |

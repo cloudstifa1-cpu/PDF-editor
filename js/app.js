@@ -116,6 +116,13 @@ const armBack = () => {
 document.addEventListener('pointerup', () => setTimeout(armBack, 0), true);
 document.addEventListener('click', () => setTimeout(armBack, 0), true);
 
+/** Looks for plain letters inside a file. */
+function hasWord(bytes, word) {
+  const w = [...word].map(c => c.charCodeAt(0));
+  for (let i = bytes.indexOf(w[0]); i >= 0; i = bytes.indexOf(w[0], i + 1)) if (w.every((c, j) => bytes[i + j] === c)) return true;
+  return false;
+}
+
 export async function loadBytes(bytes, name, { keepAnnots = false, newTab = false, password = null } = {}) {
   keepTyping();
   busy('Opening…');
@@ -131,7 +138,8 @@ export async function loadBytes(bytes, name, { keepAnnots = false, newTab = fals
     if (newTab && S.pdf && isDesktop()) { tabs[active] = snapshot(); active = tabs.length; tabs.push(null); }
     if (active < 0) { active = 0; tabs.push(null); }
     if (S.pdf) { S.pages.forEach(unrender); await S.pdf.destroy(); }
-    S.pdf = pdf; S.hasForm = null;
+    S.pdf = pdf; S.hasForm = null; const news = S.scrub; S.scrub = null; S.warned = false;
+    S.signed = hasWord(bytes, '/ByteRange'); S.limited = !pw && !!(await pdf.getPermissions());
     S.aiDoc = null;
     S.bytes = bytes; S.name = name; S.encrypted = encrypted; S.password = pw;
     if (!keepAnnots) { S.annots = []; S.ocr = {}; S.undo = []; S.dirty = false; S.chat = []; }
@@ -162,6 +170,9 @@ export async function loadBytes(bytes, name, { keepAnnots = false, newTab = fals
     viewer.scrollTop = 0;
     updateUndo();
     renderTabs();
+    if (news) { S.scrub = news; import('./scrub.js').then(m => m.scrubNews()); }   // another tool built the file with black boxes in it
+    if (S.limited) toast('The owner of this PDF set limits on it, like no editing or no copying. Only change it if you are allowed to.', 6000);
+    else if (S.signed) toast('This PDF has a digital signature. Changing and saving it will break the signature.', 6000);
     if (encrypted) toast('Locked PDF opened. Saved copies will be unlocked — use 🔒 Password to lock again.', 4500);
   } catch (e) {
     console.error(e);
@@ -735,9 +746,19 @@ function fitText(text, size, width, high) {
 
 const outName = () => S.name.replace(/\.pdf$/i, '') + (S.dirty ? '-edited' : '') + '.pdf';
 
+/** Signed or limited files: changing them has consequences the person should know about. Asked once per file. */
+function mayChange() {
+  if (S.warned || !(S.signed || S.limited)) return true;
+  const ok = confirm([S.signed && 'This PDF has a digital signature. Saving your changes will break the signature, so others will see it as not valid. Your original file stays signed.',
+    S.limited && 'The owner of this PDF set limits on it (like no editing or no copying). The saved copy won\'t have those limits. Only go on if you are allowed to.'].filter(Boolean).join('\n\n') + '\n\nSave a changed copy?');
+  if (ok) S.warned = true; return ok;
+}
+
 async function getOutput() {
   keepTyping();
   if (!S.pdf) { toast('Open a PDF first.'); return null; }
+  if (!S.annots.length && !Object.keys(S.ocr).length && !S.dirty && !S.password) return S.bytes;   // nothing changed: the very same file, signature and all
+  if (!mayChange()) return null;
   busy('Building PDF…');
   try { return await buildPdf(S); }
   catch (e) { console.error(e); toast('Save failed: ' + (e.message || e), 5000); return null; }
@@ -748,7 +769,7 @@ async function save() {
   const bytes = await getOutput(); if (!bytes) return;
   downloadBytes(bytes, outName());
   S.dirty = false; if (!native) toast('Saved to Downloads.'); renderTabs();
-  if (S.annots.some(a => a.type === 'redact')) setTimeout(() => toast('Blacked-out words are gone from the saved copy. Your original file still has them.', 6000), 1500);
+  if (S.scrub) { const { scrubNews } = await import('./scrub.js'); if (!scrubNews()) setTimeout(() => toast('Blacked-out words are gone from the saved copy, bookmarks and comments too. Your original file still has them.', 6000), 1500); }
 }
 
 async function share() {

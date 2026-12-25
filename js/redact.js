@@ -39,6 +39,7 @@ export function dropUnused(doc) {
 
 /** Takes the finished PDF and rebuilds every page that has black boxes, then throws away all the old data. */
 export async function removeHidden(bytes) {
+  S.scrub = null;
   const { PDFDocument, PDFName, PDFArray, PDFDict, PDFRef, PDFPage, StandardFonts, degrees } = PDFLib, N = s => PDFName.of(s);
   const nums = [...new Set(S.annots.filter(a => a.type === 'redact').map(a => a.page))];
   if (!nums.length) return bytes;
@@ -86,7 +87,11 @@ export async function removeHidden(bytes) {
   const info = ctx.trailerInfo.Info && ctx.lookup(ctx.trailerInfo.Info); if (info instanceof PDFDict) for (const k of ['Title', 'Subject', 'Keywords', 'Author']) info.delete(N(k));
   await doc.flush();
   dropUnused(doc);
-  return await doc.save({ updateFieldAppearances: false });
+  const { blackedWords, scrubDoc, stillShown } = await import('./scrub.js'), secrets = await blackedWords(), report = scrubDoc(doc, secrets);
+  dropUnused(doc);
+  const out = await doc.save({ updateFieldAppearances: false });
+  S.scrub = { ...report, still: await stillShown(out, secrets, b => pdfjsLib.getDocument({ data: b.slice(0) }).promise) };
+  return out;
 }
 
 /* ---------------- Black out a word everywhere ---------------- */
@@ -136,7 +141,7 @@ export function openBlackWord() {
     closeSheet(); busy('Looking for it…');
     try {
       const { boxes, blank, count } = await findWord(word, inside);
-      if (boxes.length) addAnnots(boxes.map(b => ({ type: 'redact', ...b })));
+      if (boxes.length) addAnnots(boxes.map(b => ({ type: 'redact', word: word.trim(), ...b })));
       const scans = blank.length ? ` ${blank.length === 1 ? 'Page ' + blank[0] + ' is' : 'Pages ' + blank.slice(0, 8).join(', ') + ' are'} a scan. Run OCR there first, then do this again.` : '';
       toast((count ? `Blacked out ${count} ${count === 1 ? 'place' : 'places'}. Look them over before you save.` : 'Not found.') + scans, scans ? 8000 : 5000);
       if (boxes.length) S.pages[boxes[0].page - 1].el.scrollIntoView();
