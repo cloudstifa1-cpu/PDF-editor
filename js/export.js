@@ -5,6 +5,8 @@ import { scanWords } from './pagewords.js';
 import { removeHidden } from './redact.js';
 import { Letters } from './letters.js';
 import { applyAnswers } from './fields.js';
+import { saveMark, applyMarks } from './marks.js';
+import { standardName, drawOriginal } from './textstyle.js';
 import { takeOut } from './takeout.js';
 
 const hex = h => {
@@ -31,11 +33,13 @@ export async function openLib(bytes, password) {
   }
 }
 
-export async function buildPdf(S) {
+/** flat = marks are painted onto the page for good, for tools that can't carry comments along. */
+export async function buildPdf(S, { flat = false } = {}) {
   const { PDFDocument, StandardFonts, BlendMode, LineCapStyle, PDFHexString, PDFString, degrees } = PDFLib;
   const doc = await takeOut(await openLib(S.bytes, S.password));   // words under White-out and Edit text covers are removed first
   const font = await doc.embedFont(StandardFonts.Helvetica);
-  const pages = doc.getPages();
+  const pages = doc.getPages(), faces = new Map(), faceOf = async a => { const n = standardName(a); if (!faces.has(n)) faces.set(n, await doc.embedFont(n)); return faces.get(n); };
+  applyMarks(doc);
   const cache = new Map();
   const images = new Map();
   const L = await Letters.make(doc, S.annots.filter(a => a.type === 'text').map(a => a.text).join(' '));
@@ -61,11 +65,13 @@ export async function buildPdf(S) {
     }
 
     for (const a of pageAnnots(P.num)) {
-      if (a.type === 'highlight' || a.type === 'whiteout') {
+      if (!flat && (a.type === 'highlight' || a.type === 'pen')) saveMark(doc, pg, a, toPdf);
+      else if (a.type === 'whiteout' && a.words && doc.evClean?.has(P.num)) continue;
+      else if (a.type === 'highlight' || a.type === 'whiteout') {
         const [px, py] = toPdf(a.x, a.y + a.h);
         pg.drawRectangle({
           x: px, y: py, width: a.w, height: a.h, rotate: degrees(angleAt(a.x, a.y)),
-          color: a.type === 'whiteout' ? PDFLib.rgb(1, 1, 1) : hex(a.color),
+          color: hex(a.type === 'whiteout' ? a.fill || '#ffffff' : a.color),
           ...(a.type === 'highlight' ? { opacity: 0.4, blendMode: BlendMode.Multiply } : {}),
         });
       } else if (a.type === 'pen') {
@@ -75,11 +81,11 @@ export async function buildPdf(S) {
             thickness: a.width, color: hex(a.color), lineCap: LineCapStyle.Round });
         }
       } else if (a.type === 'text') {
-        const rot = degrees(angleAt(a.x, a.y));
-        a.text.split('\n').forEach((line, i) => {
-          if (!line.trim()) return;
-          const [px, py] = toPdf(a.x, a.y + a.size * 0.8 + i * a.size * 1.2);
-          L.text(pg, line, { x: px, y: py, size: a.size, font, color: hex(a.color), rotate: rot });
+        const rot = degrees(angleAt(a.x, a.y)), own = a.face || a.bold || a.ital ? await faceOf(a) : font;
+        const spots = a.text.split('\n').map((t, i) => { const [x, y] = toPdf(a.x, a.y + a.size * 0.8 + i * a.size * 1.2); return { t, x, y }; }).filter(s => s.t.trim());
+        if (drawOriginal(doc, pg, a, spots, rot.angle * Math.PI / 180)) continue;
+        spots.forEach(({ t: line, x: px, y: py }) => {
+          L.text(pg, line, { x: px, y: py, size: a.size, font: own, color: hex(a.color), rotate: rot });
         });
       } else if (a.type === 'image') {
         let img = images.get(a.src);

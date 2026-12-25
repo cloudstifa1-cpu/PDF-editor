@@ -7,7 +7,7 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | Exact layout when turning Word/Excel/PowerPoint into PDF (the exact fonts: Times, Courier and Arial look-alikes are used now; floating text boxes, charts, SmartArt) | Adobe Acrobat (Create PDF), Microsoft Office "Save as PDF" |
 | Chinese, Japanese, Korean, Arabic and Hebrew letters show, but can't be searched or copied (Greek, Russian and other European letters can) | Adobe Acrobat, Google Docs |
 | Old .doc and .ppt files keep only their words (no fonts, pictures or table lines) | Adobe Acrobat, WPS Office |
-| Edit a PDF's own text in its original font (paragraphs re-wrap now, but in a plain font) | Adobe Acrobat Pro, PDF Expert |
+| Edit text uses the PDF's own font only when the file already holds every letter you type; otherwise a look-alike (most files leave unused letters out). The screen shows the look-alike until you save | Adobe Acrobat Pro, PDF Expert |
 | Send a document for others to sign, and track who signed | Adobe Acrobat (Request e-signatures), DocuSign | <!-- needs an online server; Raven decides -->
 | Cloud storage and syncing between phone and computer | Adobe Acrobat (Adobe cloud), Xodo | <!-- needs an online server; Raven decides -->
 | HEIC photos on Android and Windows (works on iPhone and Mac). A free reader exists, but its license and video-patent rules need a look before selling the app | Adobe Acrobat, iLovePDF |

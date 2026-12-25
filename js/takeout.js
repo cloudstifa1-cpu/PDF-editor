@@ -103,6 +103,7 @@ async function fontInfo(dict) {
 
 /* ---------------- Taking letters out ---------------- */
 
+export const decodeStream = st => decode(st);
 const decode = st => st instanceof PDFLib.PDFRawStream ? toStr(PDFLib.decodePDFRawStream(st).decode()) : toStr(st.getUnencodedContents());
 
 /** Finds every font a set of instructions uses, so the main pass can run without waiting. */
@@ -235,8 +236,8 @@ export async function takeOut(doc) {
   const shown = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
   try {
     for (const P of list) if (!redo.has(P.num) && await leftOver(await shown.getPage(P.num), P)) redo.add(P.num);   // double-check with a second reader
-    if (!redo.size) return await openLib(bytes);
-    const out = await openLib(bytes);
+    const out = await openLib(bytes); out.evClean = new Set(list.filter(P => !redo.has(P.num)).map(P => P.num));   // words are really gone there, so Edit text needs no cover
+    if (!redo.size) return out;
     for (const P of list) if (redo.has(P.num)) await asPicture(out, await shown.getPage(P.num), P);
     dropUnused(out);
     return out;
@@ -262,8 +263,8 @@ async function asPicture(doc, page, P) {
   const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp, annotationMode: 0 }).promise;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#fff';
-  for (const b of covers) g.fillRect(b.x * k, b.y * k, b.w * k, b.h * k);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; 
+  for (const b of covers) { g.fillStyle = b.fill || '#fff'; g.fillRect(b.x * k, b.y * k, b.w * k, b.h * k); }
   const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88)); c.width = 0;
   const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer())), font = await doc.embedFont(StandardFonts.Helvetica), pg = doc.getPages()[P.num - 1], node = pg.node, N = s => PDFName.of(s);
   node.delete(N('Contents')); node.set(N('Resources'), doc.context.obj({})); for (const n of ['Thumb', 'PieceInfo', 'Group']) node.delete(N(n));

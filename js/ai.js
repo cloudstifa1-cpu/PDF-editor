@@ -213,7 +213,7 @@ async function pageParts({ spots }) {
     const typed = t ? '' : typedOn(P);
     if (!t && S.ocr[P.num]) t = [scanWords(P).filter(w => !spots.get(P.num).some(b => touch(w, b))).map(w => w.text).join(' '), typed].filter(Boolean).join('\n');
     if (!t && pics < 12) {   // scanned page with no text: let the AI look at it
-      const im = await pageImage(S.pdf, P.num, 100, 'image/jpeg', 0.7, [...coversOn(P).map(c => ({ ...c, fill: '#fff' })), ...spots.get(P.num)]);
+      const im = await pageImage(S.pdf, P.num, 100, 'image/jpeg', 0.7, [...coversOn(P).map(c => ({ ...c, fill: c.fill || '#fff' })), ...spots.get(P.num)]);
       const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(im.blob); });
       parts.push({ text: `\n[Page ${P.num}] (scanned picture of the page)${typed ? `\nTyped on top of this page:\n${typed}` : ''}` }, { image: b64 });
       pics++;

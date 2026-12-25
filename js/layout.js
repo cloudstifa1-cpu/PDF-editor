@@ -37,7 +37,7 @@ export function openLayout() {
     if ((S.annots.length || Object.keys(S.ocr).length) && !confirm('Your marks will be locked onto the pages. Continue?')) return;
     closeSheet(); busy('Changing layout…');
     try {
-      const src = await openLib(await buildPdf(S), S.password);
+      const src = await openLib(await buildPdf(S, { flat: true }), S.password);
       try { src.getForm().flatten(); } catch {}
       const out = m === 'crop' ? await crop(src, o) : await rebuild(src, m, o);
       busy(false);

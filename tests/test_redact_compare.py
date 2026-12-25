@@ -68,7 +68,7 @@ try:
         check('whole paragraph is picked up, and only that paragraph', txt.startswith('The quick brown fox') and txt.endswith('final short line.') and 'Heading' not in txt and 'Next paragraph' not in txt and '\n' not in txt, txt)
         g.fill('#t', txt.replace('quick brown', 'very slow and rather sleepy old brown')); g.click('#ok')
         a = g.evaluate("() => import('/js/app.js').then(m => { const t = m.S.annots.find(a => a.type === 'text'); return { lines: t.text.split('\\n'), n: m.S.annots.filter(a => a.type === 'whiteout').length, x: t.x }; })")
-        check('new words flow onto the next lines', len(a['lines']) >= 4 and 'sleepy' in ' '.join(a['lines']) and a['n'] == 4 and all(len(l) < 80 for l in a['lines']), a)
+        check('new words flow onto the next lines', len(a['lines']) >= 4 and 'sleepy' in ' '.join(a['lines']) and a['n'] == 4 and all(len(l) < 84 for l in a['lines']), a)
 
         # compare
         d = g.evaluate("""async () => { const { diffWords } = await import('/js/compare.js'); const w = s => s.split(' ').filter(Boolean);

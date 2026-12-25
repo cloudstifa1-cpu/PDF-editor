@@ -6,6 +6,8 @@ import { buildPdf } from './export.js';
 import { isOffice, officeToPdf, pdfName } from './office.js';
 import { initLock, openVault, isLockedFile, openLockedFile } from './vault.js';
 import { openForms } from './forms.js';
+import { FACES, cssFont, styleAt } from './textstyle.js';
+import { markAt, adopt, markSheet, openComments, goneOn } from './marks.js';
 import { openFind, closeFind, openBookmarks, linkAt, followLink, wordLayer, dropWords, copyPicked, copyPage } from './find.js';
 import { remember, forget, newId, offerBack, setKeeper } from './autosave.js';
 import { loadFields, fieldAt, drawFields, openField, keepTyping } from './fields.js';
@@ -212,13 +214,22 @@ async function renderPage(p) {
   const vp = p.page.getViewport({ scale });
   const c = document.createElement('canvas');
   c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-  p.task = p.page.render({ canvasContext: c.getContext('2d'), viewport: vp });
+  p.task = p.page.render({ canvasContext: c.getContext('2d'), viewport: vp, ...(p.goneKey ? { annotationMode: pdfjsLib.AnnotationMode.ENABLE_STORAGE } : {}) });
   try {
     await p.task.promise;
     p.el.insertBefore(c, p.svg);
     p.canvas = c; p.rendered = true; wordLayer(p);
   } catch { c.width = 0; }
   finally { p.task = null; }
+}
+
+/** Marks from the file that were deleted or taken over are left out of the page picture. */
+async function hideMarks(p, key) {
+  const now = new Set(key.split(',').filter(Boolean)), was = (p.goneKey || '').split(',').filter(Boolean), st = S.pdf.annotationStorage; p.goneKey = key;
+  for (const id of was) if (!now.has(id)) st.setValue(id, { noView: false }); for (const id of now) st.setValue(id, { noView: true });
+  if (p.task) { p.task.cancel(); await p.task?.promise.catch(() => {}); }
+  if (!p.canvas && !p.rendered) return checkVisible();
+  const old = p.canvas; p.rendered = false; p.canvas = null; await renderPage(p); if (p.canvas) { old?.remove(); if (old) old.width = 0; } else p.canvas = old;
 }
 
 let visRaf = 0;
@@ -314,6 +325,7 @@ export const pageAnnots = n => {
 };
 
 export function drawAnnots(p) {
+  const gone = goneOn(p.num).join(); if (gone !== (p.goneKey || '')) hideMarks(p, gone);
   p.svg.replaceChildren();
   let black = null;   // form answers sit on top of everything except black boxes, same as in the saved file
   // OCR text is invisible in the saved file; show a faint marker so the user knows it exists
@@ -321,7 +333,7 @@ export function drawAnnots(p) {
     let g;
     const common = { 'data-id': a.id, class: 'ann' + (S.selected === a.id ? ' selected' : '') };
     if (a.type === 'highlight') g = el('rect', { ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: a.color, 'fill-opacity': .4, style: 'mix-blend-mode:multiply' });
-    else if (a.type === 'whiteout') g = el('rect', { ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: '#fff' });
+    else if (a.type === 'whiteout') g = el('rect', { ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: a.fill || '#fff' });
     else if (a.type === 'redact') g = el('rect', { ...common, x: a.x, y: a.y, width: a.w, height: a.h, fill: '#000' });
     else if (a.type === 'pen') g = el('polyline', { ...common, points: a.pts.map(q => q.join(',')).join(' '), fill: 'none', stroke: a.color, 'stroke-width': a.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
     else if (a.type === 'image') g = el('image', { ...common, href: a.src, x: a.x, y: a.y, width: a.w, height: a.h, preserveAspectRatio: 'none' });
@@ -331,7 +343,7 @@ export function drawAnnots(p) {
       const t = el('text', { x: a.x, y: a.y + 4.5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#000', 'font-family': 'Arial,sans-serif' });
       t.textContent = '✎'; g.appendChild(t);
     } else if (a.type === 'text') {
-      g = el('text', { ...common, x: a.x, y: a.y + a.size * 0.8, 'font-size': a.size, fill: a.color, 'font-family': 'Helvetica,Arial,sans-serif' });
+      g = el('text', { ...common, x: a.x, y: a.y + a.size * 0.8, 'font-size': a.size, fill: a.color, 'font-family': FACES[a.face] || FACES.sans, ...(a.bold ? { 'font-weight': 700 } : {}), ...(a.ital ? { 'font-style': 'italic' } : {}) });
       a.text.split('\n').forEach((line, i) => {
         const ts = el('tspan', { x: a.x, dy: i ? a.size * 1.2 : 0 });
         ts.textContent = line || ' ';
@@ -532,7 +544,8 @@ function wireOverlay(p) {
     const [x, y] = ptOf(e, p);
     svg.setPointerCapture(e.pointerId);
     if (S.tool === 'select') {
-      const hit = e.target.closest('.ann');
+      let hit = e.target.closest('.ann'); const m = !hit && markAt(p, x, y);
+      if (m) { if (!adopt(p, m)) { drag = null; return markSheet(p, m); } hit = { dataset: { id: S.annots[S.annots.length - 1].id } }; }
       const prev = S.selected;
       S.selected = hit ? +hit.dataset.id : null;
       if (prev && prev !== S.selected) { const pa = byId(prev); if (pa) redrawPage(pa.page); }
@@ -600,9 +613,10 @@ function wireOverlay(p) {
   svg.addEventListener('click', e => {
     const [x, y] = ptOf(e, p);
     const f = (S.tool === 'hand' || S.tool === 'fill') && !S.pinching && fieldAt(p, x, y);
-    const link = !f && S.tool === 'hand' && !S.pinching && linkAt(p, x, y);
+    let mk; const link = !f && S.tool === 'hand' && !S.pinching && linkAt(p, x, y);
     if (f) openField(p, f);
     else if (link) followLink(link);
+    else if (S.tool === 'hand' && !S.pinching && (mk = markAt(p, x, y)) && (mk.text || mk.replies.length)) markSheet(p, mk);
     else if (S.tool === 'note') noteSheet({ page: p.num, x, y });
     else if (S.tool === 'text' || (S.tool === 'fill' && S.hasForm === false)) textSheet({ page: p.num, x, y, size: S.style.textSize, color: S.style.text, text: '' });
     else if (S.tool === 'edittext') editTextAt(p, x, y);
@@ -639,8 +653,10 @@ function noteSheet(a, existing = false) {
 function textSheet(a, existing = false, extra = [], { para = null, wrapW = 0, high = 0 } = {}) {
   const body = openSheet(`<h2>${existing ? 'Edit text' : 'Add text'}</h2>
     <textarea id="t">${esc(a.text)}</textarea>
-    ${swatchesHtml(['#000000', '#1e88e5', '#e53935', '#43a047', '#ffffff'], a.color, 'c')}
+    ${swatchesHtml([...new Set(['#000000', '#1e88e5', '#e53935', '#43a047', '#ffffff', a.color])], a.color, 'c')}
     <label>Size: <b id="sv">${Math.round(a.size)}</b></label><input type="range" id="s" min="6" max="48" step="0.5" value="${a.size}">
+    <div class="look"><label class="check"><input type="checkbox" id="tb"${a.bold ? ' checked' : ''}> <b>Bold</b></label><label class="check"><input type="checkbox" id="ti"${a.ital ? ' checked' : ''}> <i>Slanted</i></label>
+    <select id="tf" aria-label="Letters">${[['sans', 'Plain letters'], ['serif', 'Book letters'], ['mono', 'Typewriter letters']].map(([v, t]) => `<option value="${v}"${(a.face || 'sans') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
     ${para ? '<button class="btn row" id="whole">Edit the whole paragraph</button>' : ''}
     <div class="actions">${existing ? '<button class="btn danger" id="del">Delete</button>' : ''}
     <button class="btn" id="cancel">Cancel</button><button class="btn primary" id="ok">Save</button></div>`);
@@ -653,8 +669,9 @@ function textSheet(a, existing = false, extra = [], { para = null, wrapW = 0, hi
   if (existing) $('#del', body).onclick = () => { deleteAnnot(a); closeSheet(); };
   $('#ok', body).onclick = () => {
     let text = t.value.replace(/\s+$/, ''), size = +s.value;
-    if (wrapW) ({ text, size } = fitText(text, size, wrapW, high));
-    const vals = { text, size, color: color('c') || '#000000' };
+    const look = { bold: $('#tb', body).checked, ital: $('#ti', body).checked, face: $('#tf', body).value }, same = look.bold === !!a.bold && look.ital === !!a.ital && look.face === (a.face || 'sans');
+    if (wrapW) ({ text, size } = fitText(text, size, wrapW, high, look));
+    const vals = { text, size, color: color('c') || a.color || '#000000', ...look, orig: same ? a.orig || null : null };
     closeSheet();
     if (!text && !extra.length) return;
     if (existing) { pushUndo(); Object.assign(a, vals); redrawPage(a.page); }
@@ -717,7 +734,7 @@ async function editTextAt(p, x, y) {
     const fh = Math.hypot(tx[2], tx[3]);
     const bx = tx[4], base = tx[5], bw = it.width * p.vp.scale;
     if (x >= bx - 2 && x <= bx + bw + 2 && y >= base - fh - 2 && y <= base + fh * 0.3 + 2) {
-      hit = { str: it.str, x: bx, base, fh, w: bw }; break;
+      hit = { str: it.str, x: bx, base, fh, w: bw, font: it.fontName }; break;
     }
   }
   if (!hit) {
@@ -725,14 +742,15 @@ async function editTextAt(p, x, y) {
     return;
   }
   const cover = { type: 'whiteout', words: true, page: p.num, x: hit.x - 1, y: hit.base - hit.fh * 0.95, w: hit.w + 2, h: hit.fh * 1.25 };
+  const { bg, ...style } = await styleAt(p, hit.font, cover); cover.fill = bg;
   const lines = paragraphAt(p, hit);
   const para = lines.length < 2 ? null : () => {
     const x0 = Math.min(...lines.map(l => l.x)), x1 = Math.max(...lines.map(l => l.x + l.w)), first = lines[0], last = lines[lines.length - 1];
-    const all = lines.map(l => ({ type: 'whiteout', words: true, page: p.num, x: l.x - 1, y: l.base - l.fh * 0.95, w: l.w + 2, h: l.fh * 1.25 }));
+    const all = lines.map(l => ({ type: 'whiteout', words: true, page: p.num, x: l.x - 1, y: l.base - l.fh * 0.95, w: l.w + 2, h: l.fh * 1.25, fill: bg }));
     const text = lines.map(l => l.str.trim()).reduce((a, b) => /[a-z]-$/.test(a) && /^[a-z]/.test(b) ? a.slice(0, -1) + b : a + ' ' + b);
-    textSheet({ page: p.num, x: x0, y: first.base - first.fh * 0.8, size: +first.fh.toFixed(1), color: '#000000', text }, false, all, { wrapW: x1 - x0 + 1, high: last.base - first.base + first.fh });
+    textSheet({ page: p.num, x: x0, y: first.base - first.fh * 0.8, size: +first.fh.toFixed(1), ...style, text }, false, all, { wrapW: x1 - x0 + 1, high: last.base - first.base + first.fh });
   };
-  textSheet({ page: p.num, x: hit.x, y: hit.base - hit.fh * 0.8, size: +hit.fh.toFixed(1), color: '#000000', text: hit.str }, false, [cover], { para });
+  textSheet({ page: p.num, x: hit.x, y: hit.base - hit.fh * 0.8, size: +hit.fh.toFixed(1), ...style, text: hit.str }, false, [cover], { para });
 }
 
 /** The lines of the paragraph around a tapped piece of text (level text only). */
@@ -760,9 +778,9 @@ function paragraphAt(p, hit) {
 }
 
 /** Wraps text to a width. Shrinks it a little (down to 85%) when it would grow past the old paragraph. */
-function fitText(text, size, width, high) {
+function fitText(text, size, width, high, look = {}) {
   const pen = document.createElement('canvas').getContext('2d'), wrapAt = s => {
-    pen.font = `${s * 10}px Helvetica, Arial, sans-serif`; const out = [];
+    pen.font = cssFont(look, s * 10); const out = [];
     for (const para of text.split('\n')) { let line = ''; for (const w of para.split(/\s+/)) { const t = line ? line + ' ' + w : w; if (line && pen.measureText(t).width / 10 > width) { out.push(line); line = w; } else line = t; } out.push(line); }
     return out;
   };
@@ -835,7 +853,7 @@ export function confirmBake() {
 
 const ACTIONS = {
   open: () => { $('#filePdf').value = ''; $('#filePdf').click(); },
-  save, share, redo, find: () => need() && openFind(), bookmarks: () => need() && openBookmarks(), copytext: () => copyPicked(),
+  save, share, redo, comments: () => need() && openComments(), find: () => need() && openFind(), bookmarks: () => need() && openBookmarks(), copytext: () => copyPicked(),
   print: () => need() && lazy('./print.js', 'openPrint'),
   reader: () => S.pdf ? openReader() : toast('Open a PDF first.'),
   forms: () => S.pdf ? openForms() : toast('Open a PDF first.'),

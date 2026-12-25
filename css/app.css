@@ -230,8 +230,8 @@ input.ans::placeholder { color: #c5d3da; }
 .menu-top h2 { margin: 0; }
 #menu h3 { font-size: 18px; margin: 10px 0 5px; }
 .menu-group { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-#menu .btn.row { margin: 0; padding: 7px 8px 7px 18px; font-size: 16px; line-height: 1.2; min-height: 50px; }
-#menu .btn.row small { display: block; font: 600 15px/1.2 var(--body); letter-spacing: 0; margin-top: 2px; }
+#menu .btn.row { margin: 0; padding: 5px 8px 5px 18px; font-size: 16px; line-height: 1.15; min-height: 46px; }
+#menu .btn.row small { display: block; font: 600 15px/1.1 var(--body); letter-spacing: 0; margin-top: 1px; }
 @media (min-width: 700px) { .menu-group { grid-template-columns: repeat(4, 1fr); } }
 
 /* compare list: orange = taken out, blue = added (bright on dark) */
@@ -309,3 +309,6 @@ body.copying .page svg.overlay { pointer-events: none; }
   .sheet-print img { max-width: 100%; max-height: 100%; }
   .sheet-print.turned img { transform: rotate(90deg); max-width: 100vh; max-height: 100vw; }
 }
+
+.look { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin: 8px 0; }
+.look select { flex: 1 1 160px; margin: 0; }
