@@ -6,6 +6,7 @@ import { buildPdf } from './export.js';
 import { isOffice, officeToPdf, pdfName } from './office.js';
 import { initLock, openVault, isLockedFile, openLockedFile } from './vault.js';
 import { openForms } from './forms.js';
+import { openFind, closeFind, openBookmarks, linkAt, followLink, wordLayer, dropWords, copyPicked, copyPage } from './find.js';
 import { remember, forget, newId, offerBack, setKeeper } from './autosave.js';
 import { loadFields, fieldAt, drawFields, openField, keepTyping } from './fields.js';
 import { openReader } from './reader.js';
@@ -98,7 +99,7 @@ async function closeDoc() {
   tabs.length = 0; active = -1;
   pagesEl.innerHTML = ''; $('#docName').textContent = 'No file open';
   $('#welcome').hidden = false; $('#tools').hidden = true; $('#pageInfo').hidden = true;
-  $('#btnSave').hidden = true; document.body.classList.remove('has-doc');
+  $('#btnSave').hidden = true; $('#findBar').hidden = true; S.found = null; document.body.classList.remove('has-doc');
   setTool('hand'); updateUndo(); renderTabs();
   return true;
 }
@@ -106,6 +107,7 @@ async function closeDoc() {
 // Phone Back button: closes whatever is open first, then the PDF, instead of leaving the app
 window.addEventListener('popstate', async () => {
   if (!$('#convertPane').hidden) return closeConvert();
+  if (!$('#findBar').hidden && $('#sheet').hidden && $('#menu').hidden) return closeFind();
   if (!$('#sheet').hidden) return closeSheet();
   if (!$('#menu').hidden) return ($('#menu').hidden = true);
   if (!$('#reader').hidden) return $('#readerClose').click();
@@ -147,7 +149,7 @@ export async function loadBytes(bytes, name, { keepAnnots = false, newTab = fals
     S.bytes = bytes; S.name = name; S.encrypted = encrypted; S.password = pw;
     if (!keepAnnots) { S.annots = []; S.ocr = {}; S.undo = []; S.redo = []; S.dirty = false; S.chat = []; if (!prev) { if (!newTab) forget(S.id); S.id = id || newId(); } }
     if (prev) { S.undo = [...prev.undo, prev]; S.redo = []; trimUndo(); S.dirty = true; }
-    S.selected = null;
+    S.selected = null; if (S.found || !$('#findBar').hidden) { S.found = null; $('#findBar').hidden = true; }
     $('#docName').textContent = name;
     $('#welcome').hidden = true; $('#tools').hidden = false; $('#pageInfo').hidden = false;
     $('#btnSave').hidden = false; document.body.classList.add('has-doc');
@@ -214,7 +216,7 @@ async function renderPage(p) {
   try {
     await p.task.promise;
     p.el.insertBefore(c, p.svg);
-    p.canvas = c; p.rendered = true;
+    p.canvas = c; p.rendered = true; wordLayer(p);
   } catch { c.width = 0; }
   finally { p.task = null; }
 }
@@ -339,6 +341,7 @@ export function drawAnnots(p) {
     if (g) p.svg.appendChild(g);
     if (a.type === 'redact') black ||= g;
   }
+  for (const b of S.found?.boxes || []) if (b.page === p.num) p.svg.appendChild(el('rect', { class: 'found' + (b.hit === S.found.at ? ' now' : ''), x: b.x, y: b.y, width: b.w, height: b.h }));
   const boxes = drawFields(p);
   if (boxes) p.svg.insertBefore(boxes, black);
 }
@@ -402,6 +405,7 @@ const DRAG_TOOLS = new Set(['select', 'highlight', 'pen', 'whiteout', 'redact'])
 const HINTS = {
   hand: 'Move: scroll and read. Tap a form box to fill it in.',
   sign: 'Tap the page to put your signature there.',
+  copy: 'Press and hold a word, then drag to pick more. Tap Copy text again to copy the whole page.',
   fill: 'Tap a form box to type in it. Tap Fill again for a list of every box.',
   select: 'Tap a mark to edit or delete it. Drag to move it.',
   highlight: 'Drag over text to highlight. Tap Highlight again for colors.',
@@ -413,11 +417,15 @@ const HINTS = {
   redact: 'Drag over private words. When you save, they are removed from the file for good.',
 };
 
-function setTool(tool) {
+export const drawAll = () => S.pages.forEach(drawAnnots);
+export function setTool(tool) {
+  if (S.tool === 'copy' && tool !== 'copy') { S.pages.forEach(dropWords); getSelection().removeAllRanges(); $('#copyPill').hidden = true; }
   S.tool = tool; S.pending = null;
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
   document.body.classList.toggle('drawing', DRAG_TOOLS.has(tool));
   document.body.classList.toggle('filling', tool === 'fill');
+  document.body.classList.toggle('copying', tool === 'copy');
+  if (tool === 'copy') S.pages.forEach(p => p.rendered && wordLayer(p));
   if (tool !== 'select' && S.selected) { const a = byId(S.selected); S.selected = null; if (a) redrawPage(a.page); }
 }
 
@@ -446,8 +454,10 @@ $('#tools').addEventListener('click', async e => {
   const tool = b.dataset.tool;
   if (tool === S.tool && ['highlight', 'pen', 'text'].includes(tool)) return styleSheet(tool);
   if (tool === 'fill' && S.tool === 'fill' && S.hasForm) return openForms();
+  if (tool === 'copy' && S.tool === 'copy') return copyPage();
   setTool(tool);
   if (tool === 'fill') startFill();
+  else if (tool === 'copy') toast(HINTS.copy, 4500);
   else if (tool === 'sign') {
     const sig = await chooseSignature();
     if (!sig) return setTool('hand');
@@ -590,7 +600,9 @@ function wireOverlay(p) {
   svg.addEventListener('click', e => {
     const [x, y] = ptOf(e, p);
     const f = (S.tool === 'hand' || S.tool === 'fill') && !S.pinching && fieldAt(p, x, y);
+    const link = !f && S.tool === 'hand' && !S.pinching && linkAt(p, x, y);
     if (f) openField(p, f);
+    else if (link) followLink(link);
     else if (S.tool === 'note') noteSheet({ page: p.num, x, y });
     else if (S.tool === 'text' || (S.tool === 'fill' && S.hasForm === false)) textSheet({ page: p.num, x, y, size: S.style.textSize, color: S.style.text, text: '' });
     else if (S.tool === 'edittext') editTextAt(p, x, y);
@@ -772,7 +784,7 @@ function mayChange() {
   if (ok) S.warned = true; return ok;
 }
 
-async function getOutput() {
+export async function getOutput() {
   keepTyping();
   if (!S.pdf) { toast('Open a PDF first.'); return null; }
   if (!S.annots.length && !Object.keys(S.ocr).length && !S.dirty && !S.password) return S.bytes;   // nothing changed: the very same file, signature and all
@@ -823,7 +835,8 @@ export function confirmBake() {
 
 const ACTIONS = {
   open: () => { $('#filePdf').value = ''; $('#filePdf').click(); },
-  save, share, redo,
+  save, share, redo, find: () => need() && openFind(), bookmarks: () => need() && openBookmarks(), copytext: () => copyPicked(),
+  print: () => need() && lazy('./print.js', 'openPrint'),
   reader: () => S.pdf ? openReader() : toast('Open a PDF first.'),
   forms: () => S.pdf ? openForms() : toast('Open a PDF first.'),
   ocr: () => S.pdf ? openOcr(S.current || 1) : toast('Open a PDF first.'),

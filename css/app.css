@@ -280,3 +280,32 @@ input.ans::placeholder { color: #c5d3da; }
 #getBack { width: 100%; max-width: 360px; margin: 0 auto 18px; }
 .back-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .back-row .btn { overflow-wrap: anywhere; }
+
+/* Find a word */
+#findBar { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: rgba(14, 17, 22, .96); border-bottom: 2px solid var(--line); }
+#findBar[hidden], #copyPill[hidden] { display: none; }
+#findText { flex: 1 1 80px; min-width: 0; font-size: 17px; margin: 0; }
+#findCount { flex: none; font-weight: 700; color: var(--text); font-size: 15px; }
+#findBar .btn { flex: none; min-height: 40px; padding: 6px 10px; }
+.found { fill: #ffd54f; fill-opacity: .45; pointer-events: none; }
+.found.now { fill: #3fb0e0; fill-opacity: .5; stroke: #0b4f6c; stroke-width: 1.5; }
+
+/* Copy text: invisible words over the page that can be picked */
+.words { position: absolute; left: 0; top: 0; transform-origin: 0 0; line-height: 1; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; cursor: text; z-index: 2; }
+.words span { position: absolute; white-space: pre; color: transparent; transform-origin: 0 0; }
+.words br { position: absolute; }
+.words ::selection { background: rgba(23, 135, 184, .4); color: transparent; }
+body.copying .page svg.overlay { pointer-events: none; }
+#copyPill { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 30; min-width: 130px; box-shadow: 0 4px 18px rgba(0, 0, 0, .6); }
+
+/* Print: only the pages, one per sheet */
+#printBox { display: none; }
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body > *:not(#printBox) { display: none !important; }
+  #printBox { display: block !important; }
+  .sheet-print { break-after: page; break-inside: avoid; width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .sheet-print:last-child { break-after: auto; }
+  .sheet-print img { max-width: 100%; max-height: 100%; }
+  .sheet-print.turned img { transform: rotate(90deg); max-width: 100vh; max-height: 100vw; }
+}

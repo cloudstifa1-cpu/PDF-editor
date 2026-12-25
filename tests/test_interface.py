@@ -3,7 +3,7 @@ import os, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); PORT = 8797
 SHOTS = os.environ.get('SHOTS')
-ACTS = 'ai blackword compare save share reader redo forms ocr organize combine convert layout stamps pdfimages templates compress protect vault create convertfiles closepdf close'.split()
+ACTS = 'ai blackword compare save share print find bookmarks reader redo forms ocr organize combine convert layout stamps pdfimages templates compress protect vault create convertfiles closepdf close'.split()
 fails = []
 def check(n, ok, info=''):
     print(('PASS ' if ok else 'FAIL ') + n, info)

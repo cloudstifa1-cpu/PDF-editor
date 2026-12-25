@@ -39,7 +39,7 @@ try:
             check(f'{name}: opening words are honest about the AI Assistant', 'AI Assistant' in intro and 'Everything stays' not in intro and 'online' in intro, intro[-150:])
             order = g.eval_on_selector_all('.tool', 'e => e.map(x => x.dataset.tool)')
             check(f'{name}: Sign and Fill come right after Move', order[:3] == ['hand', 'sign', 'fill'], str(order))
-            check(f'{name}: no tool was lost', set(order) == set('hand sign fill select highlight pen note text edittext image whiteout redact'.split()))
+            check(f'{name}: no tool was lost', set(order) == set('hand sign fill select copy highlight pen note text edittext image whiteout redact'.split()))
             check(f'{name}: no Save button before a file opens', not g.is_visible('#btnSave'))
             try:
                 opened(g, 'form.pdf')

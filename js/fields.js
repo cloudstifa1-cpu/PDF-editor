@@ -15,8 +15,9 @@ const helvWide = (t, size) => { pen.font = '100px Helvetica,Arial,sans-serif'; r
 /** Finds the form boxes on a page (once) and keeps them in p.fields. */
 export async function loadFields(p) {
   if (p.fields) return p.fields;
-  const list = [], locked = [];   // locked = shown but can't be changed (only the AI Assistant reads those)
+  const list = [], locked = [], links = [];   // locked = shown but can't be changed (only the AI Assistant reads those)
   for (const a of await p.page.getAnnotations()) {
+    if (a.subtype === 'Link' && (a.url || a.unsafeUrl || a.dest)) { const [x0, y0, x1, y1] = p.vp.convertToViewportRectangle(a.rect); links.push({ url: a.url || (a.dest ? null : a.unsafeUrl), dest: a.dest, x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }); }
     if (a.subtype !== 'Widget' || !a.fieldName || a.pushButton || a.annotationFlags & 34) continue;   // 34 = hidden or not shown
     const kind = a.fieldType === 'Tx' ? 'text' : a.checkBox ? 'check' : a.radioButton ? 'radio' : a.fieldType === 'Ch' ? 'choice' : a.fieldType === 'Sig' ? 'sign' : null;
     if (!kind) continue;
@@ -29,7 +30,7 @@ export async function loadFields(p) {
       was: kind === 'text' ? String(a.fieldValue ?? '') : kind === 'choice'
         ? (v => (a.options || []).find(o => o.exportValue === v)?.displayValue ?? v ?? '')([a.fieldValue].flat()[0]) : a.fieldValue });
   }
-  p.locked = locked;
+  p.locked = locked; p.links = links;
   return (p.fields = list);
 }
 

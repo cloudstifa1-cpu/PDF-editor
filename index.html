@@ -32,6 +32,11 @@
   <button id="btnMenu" class="btn icon" title="More">⋮</button>
 </header>
 <div id="tabs" hidden></div>
+<div id="findBar" hidden>
+  <input type="search" id="findText" placeholder="Find a word" autocomplete="off" aria-label="Find a word">
+  <span id="findCount" aria-live="polite"></span>
+  <button class="btn icon" id="findPrev" title="Earlier">▲</button><button class="btn icon" id="findNext" title="Next">▼</button><button class="btn" id="findClose">Done</button>
+</div>
 
 <main id="viewer">
   <div id="welcome">
@@ -55,6 +60,7 @@
   <button class="tool" data-tool="sign"><span>Sign</span></button>
   <button class="tool" data-tool="fill"><span>Fill</span></button>
   <button class="tool" data-tool="select"><span>Select</span></button>
+  <button class="tool" data-tool="copy"><span>Copy text</span></button>
   <button class="tool" data-tool="highlight"><span>Highlight</span></button>
   <button class="tool" data-tool="pen"><span>Draw</span></button>
   <button class="tool" data-tool="note"><span>Comment</span></button>
@@ -76,6 +82,9 @@
     <div class="menu-group">
       <button class="btn row" data-act="save">Save PDF</button>
       <button class="btn row" data-act="share">Share PDF</button>
+      <button class="btn row" data-act="print">Print</button>
+      <button class="btn row" data-act="find">Find a word<small>search this PDF</small></button>
+      <button class="btn row" data-act="bookmarks">Bookmarks<small>jump to a part</small></button>
       <button class="btn row" data-act="create">Create a new PDF</button>
       <button class="btn row" data-act="templates">New from a template</button>
       <button class="btn row" data-act="closepdf">Close this PDF</button>
@@ -125,6 +134,8 @@
 </div>
 
 <div id="toast" hidden></div>
+<button id="copyPill" class="btn primary" data-act="copytext" hidden>Copy</button>
+<div id="printBox" aria-hidden="true"></div><style id="printSize"></style>
 <div id="busy" hidden><div class="spinner"></div><p id="busyText">Working…</p><button class="btn" id="busyStop" hidden>Stop</button></div>
 
 <div id="convertPane" hidden><iframe id="convertFrame" title="Convert files"></iframe></div>
