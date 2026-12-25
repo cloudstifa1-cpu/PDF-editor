@@ -1,7 +1,8 @@
 // Organize pages (move, turn, delete, copy, add blank, pull out) and combine files.
-import { S, loadBytes, confirmBake, pdfjsLib } from './app.js';
+import { S, loadBytes, confirmBake, fileState } from './app.js';
 import { buildPdf, openLib } from './export.js';
 import { adoptForm } from './fields.js';
+import { rearrange, readOutline, writeOutline, addFiles, relink, pinLinks } from './doctree.js';
 import { addImagePage } from './create.js';
 import { $, openSheet, closeSheet, toast, busy, esc, downloadBytes, fmtSize } from './ui.js';
 
@@ -120,20 +121,22 @@ export function openOrganize() {
   $('#cancel', body).onclick = () => { io.disconnect(); closeSheet(); };
   $('#apply', body).onclick = async () => {
     io.disconnect();
-    const bytes = await assemble(items);
+    let bytes; const prev = fileState(); busy('Arranging pages…');
+    try { bytes = await rearrange(await buildPdf(S), S.password, items); }
+    catch (e) { console.error(e); return toast('Could not arrange pages: ' + (e.message || e), 4000); } finally { busy(false); }
     closeSheet();
-    if (!bytes) return;
-    await loadBytes(bytes, S.name);
+    await loadBytes(bytes, S.name, { prev });
     S.dirty = true;
-    toast('Pages updated. Save or Share to keep it.');
+    toast('Pages updated. Undo brings them back. Save or Share to keep it.');
   };
 }
 
-/** Builds a new PDF from a list of {src, rot} using the current file with marks locked in. */
+/** Builds a separate new PDF (the picked pages) from a list of {src, rot} using the current file with marks locked in. */
 async function assemble(list) {
   busy('Arranging pages…');
   try {
     const src = await openLib(await buildPdf(S), S.password);
+    pinLinks(src);
     const doc = await PDFLib.PDFDocument.create();
     const used = [...new Set(list.filter(i => i.src >= 0).map(i => i.src))];
     const copied = new Map();
@@ -153,7 +156,8 @@ async function assemble(list) {
       p.setRotation(degrees((p.getRotation().angle + it.rot) % 360));
       doc.addPage(p);
     }
-    adoptForm(doc, src);
+    relink(doc); adoptForm(doc, src);
+    const at = new Map(list.map((it, i) => [it.src, i]).reverse()); writeOutline(doc, readOutline(src), i => (i.page < 0 ? -1 : at.get(i.page) ?? -1));
     return await doc.save();
   } catch (e) {
     console.error(e); toast('Could not arrange pages: ' + (e.message || e), 4000); return null;
@@ -198,20 +202,25 @@ export function openCombine() {
     if (list.length < 2) return toast('Add at least 2 files.');
     if (list.some(f => f.current) && !confirmBake()) return;
     closeSheet();
-    const doc = await PDFLib.PDFDocument.create();
+    const doc = await PDFLib.PDFDocument.create(), marks = [], sources = []; let tags = 0;
     try {
       for (let i = 0; i < list.length; i++) {
         const f = list[i];
         busy(`Adding ${i + 1} of ${list.length}: ${f.name}`);
-        if (f.file && f.file.type.startsWith('image/')) { await addImagePage(doc, f.file); continue; }
+        const start = doc.getPageCount(), title = (f.current ? S.name : f.name).replace(/\.[a-z0-9]+$/i, '');
+        if (f.file && f.file.type.startsWith('image/')) { await addImagePage(doc, f.file); marks.push({ title, page: start, kids: [], from: doc }); continue; }
         const bytes = f.current ? await buildPdf(S) : new Uint8Array(await f.file.arrayBuffer());
         const src = await openWithPrompt(bytes, f.current ? S.password : null, f.name);
         if (!src) continue;
+        pinLinks(src, tags); tags += src.getPageCount();
         (await doc.copyPages(src, src.getPageIndices())).forEach(p => doc.addPage(p));
-        adoptForm(doc, src);
+        adoptForm(doc, src); sources.push(src);
+        const shift = l => l.map(i => ({ ...i, page: i.page < 0 ? -1 : i.page + start, kids: shift(i.kids) }));
+        marks.push({ title, page: start, kids: shift(readOutline(src)), from: src });   // one bookmark per file, with its own bookmarks inside
       }
       if (!doc.getPageCount()) return toast('Nothing to combine.');
       busy('Finishing…');
+      relink(doc); writeOutline(doc, marks); addFiles(doc, sources);
       const out = await doc.save();
       busy(false);
       await loadBytes(out, 'Combined.pdf', { newTab: true });

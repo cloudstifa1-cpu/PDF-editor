@@ -1,5 +1,5 @@
 // Edit, replace or remove pictures that are already inside the PDF (on the current page).
-import { S, loadBytes, confirmBake } from './app.js';
+import { S, loadBytes, confirmBake, fileState } from './app.js';
 import { buildPdf, openLib } from './export.js';
 import { editImage, toCanvas } from './imgedit.js';
 import { $, openSheet, closeSheet, toast, busy, dataUrlToBytes } from './ui.js';
@@ -94,7 +94,7 @@ export async function openPdfImages() {
     $('#x', body).onclick = closeSheet;
     $('#ok', body).onclick = async () => {
       closeSheet(); busy('Saving pictures…');
-      try { const out = await doc.save(); busy(false); await loadBytes(out, S.name); S.dirty = true; toast('Pictures updated.'); }
+      try { const out = await doc.save(); busy(false); await loadBytes(out, S.name, { prev: fileState() }); S.dirty = true; toast('Pictures updated.'); }
       catch (e) { busy(false); toast('Could not save: ' + e.message, 4000); }
     };
   };

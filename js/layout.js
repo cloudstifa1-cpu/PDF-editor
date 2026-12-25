@@ -1,5 +1,5 @@
 // Page layout: change paper size, add margins, crop edges, put 2 or 4 pages on one sheet.
-import { S, loadBytes } from './app.js';
+import { S, loadBytes, fileState } from './app.js';
 import { buildPdf, openLib } from './export.js';
 import { $, openSheet, closeSheet, toast, busy } from './ui.js';
 
@@ -41,7 +41,7 @@ export function openLayout() {
       try { src.getForm().flatten(); } catch {}
       const out = m === 'crop' ? await crop(src, o) : await rebuild(src, m, o);
       busy(false);
-      await loadBytes(out, S.name); S.dirty = true;
+      await loadBytes(out, S.name, { prev: fileState() }); S.dirty = true;
       toast('Layout changed. Save or Share to keep it.');
     } catch (e) { busy(false); console.error(e); toast('Could not change layout: ' + (e.message || e), 4500); }
   };

@@ -1,5 +1,5 @@
 // Fill fillable PDF form fields (text boxes, checkboxes, dropdowns, radio buttons).
-import { S, loadBytes, dropAnswers } from './app.js';
+import { S, loadBytes, dropAnswers, fileState } from './app.js';
 import { applyAnswers, shownChoice, storeChoice } from './fields.js';
 import { openLib } from './export.js';
 import { $, openSheet, closeSheet, esc, toast, busy } from './ui.js';
@@ -66,10 +66,9 @@ export async function openForms() {
       try { form.updateFieldAppearances(await doc.embedFont(L.StandardFonts.Helvetica)); } catch {}
       fields.forEach(f => { if (f instanceof L.PDFDropdown || f instanceof L.PDFOptionList) try { storeChoice(form, f); } catch {} });
       if (flatten) form.flatten();
-      const bytes = await doc.save();
+      const bytes = await doc.save(), prev = fileState();
       dropAnswers();
-      S.dirty = true;
-      await loadBytes(bytes, S.name, { keepAnnots: true });
+      await loadBytes(bytes, S.name, { keepAnnots: true, prev });
       toast('Form filled. Save or Share to keep it.');
     } catch (e) { toast('Could not fill form: ' + e.message, 4000); }
     finally { busy(false); }

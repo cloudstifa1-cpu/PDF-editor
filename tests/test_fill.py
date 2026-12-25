@@ -101,7 +101,8 @@ try:
                 v = values(saved(g, name + '2.pdf')); check(f'{name}: the full list wins over older answers', v.get('person.name') == 'From List' and v.get('code') == '77', str(v))
                 n = g.locator('#btnUndo').is_enabled()
                 if n: g.click('#btnUndo')
-                v = values(saved(g, name + '3.pdf')); check(f'{name}: Undo after the list does not bring old answers back', v.get('person.name') == 'From List', str(v))
+                v = values(saved(g, name + '3.pdf')); check(f'{name}: Undo takes the whole list back', v.get('person.name') == 'Raven Ashley' and v.get('code') == '77', str(v))
+                g.wait_for_timeout(700); g.evaluate("document.querySelector('[data-act=redo].row, #btnRedo').click()"); g.wait_for_timeout(1200); v = values(saved(g, name + '3b.pdf')); check(f'{name}: Redo puts it back', v.get('person.name') == 'From List', str(v))
 
                 g.wait_for_timeout(300); tap(g, 1, 200, 62); g.fill('.field-input', 'Анна Иванова'); g.keyboard.press('Tab'); g.keyboard.press('Escape')
                 v = values(saved(g, name + '4.pdf')); check(f'{name}: Russian answers save', v.get('person.name') == 'Анна Иванова', str(v))

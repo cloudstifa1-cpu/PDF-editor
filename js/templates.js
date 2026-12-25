@@ -1,6 +1,6 @@
 // Templates: make new PDFs from ready-made layouts, and stamp page numbers / header / footer / watermark.
 import { Letters, isRTL } from './letters.js';
-import { S, loadBytes, confirmBake } from './app.js';
+import { S, loadBytes, confirmBake, fileState } from './app.js';
 import { buildPdf, openLib, safeText } from './export.js';
 import { $, openSheet, closeSheet, toast, busy, esc } from './ui.js';
 
@@ -331,7 +331,7 @@ export function openStamps() {
       });
       const out = await doc.save();
       busy(false);
-      await loadBytes(out, S.name); S.dirty = true;
+      await loadBytes(out, S.name, { prev: fileState() }); S.dirty = true;
       toast('Added. Save or Share to keep it.');
     } catch (e) { busy(false); console.error(e); toast('Could not add: ' + (e.message || e), 4500); }
   };

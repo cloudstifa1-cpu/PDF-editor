@@ -1,5 +1,5 @@
 // Compress (make the file smaller) and password protection.
-import { S, loadBytes, confirmBake, pdfjsLib } from './app.js';
+import { S, loadBytes, confirmBake, pdfjsLib, fileState } from './app.js';
 import { buildPdf, openLib } from './export.js';
 import { pageImage } from './convert.js';
 import { $, openSheet, closeSheet, toast, busy, deliver, fmtSize, esc } from './ui.js';
@@ -34,7 +34,7 @@ export function openCompress() {
         ? 'Already about as small as Smart can make it. Try Strong if it has scanned pages.'
         : 'This file is already small — Strong would not help.', 5000);
     }
-    await loadBytes(out, S.name);
+    await loadBytes(out, S.name, { prev: fileState() });
     S.dirty = true;
     const pct = Math.round((1 - out.length / before) * 100);
     deliver(out, base() + '-small.pdf', 'application/pdf', `<b>${fmtSize(before)} → ${fmtSize(out.length)}</b> (${pct}% smaller). It's open now so you can check how it looks.`);

@@ -6,6 +6,7 @@ import { buildPdf } from './export.js';
 import { isOffice, officeToPdf, pdfName } from './office.js';
 import { initLock, openVault, isLockedFile, openLockedFile } from './vault.js';
 import { openForms } from './forms.js';
+import { remember, forget, newId, offerBack, setKeeper } from './autosave.js';
 import { loadFields, fieldAt, drawFields, openField, keepTyping } from './fields.js';
 import { openReader } from './reader.js';
 import { openOcr } from './ocr.js';
@@ -24,7 +25,7 @@ const MAX_PAGE_CSS_WIDTH = 900;         // readable width on desktop
 export const S = {
   pdf: null, bytes: null, name: '', encrypted: false,
   pages: [], annots: [], ocr: {}, zoom: 1, tool: 'hand',
-  selected: null, undo: [], dirty: false, pending: null,
+  selected: null, undo: [], redo: [], id: 0, dirty: false, pending: null,
   style: JSON.parse(localStorage.getItem('style') || 'null') || {
     hl: '#ffeb3b', pen: '#e53935', penW: 2, text: '#000000', textSize: 14,
   },
@@ -41,7 +42,7 @@ const viewer = $('#viewer'), pagesEl = $('#pages');
 export const isDesktop = () => matchMedia('(min-width: 900px)').matches;
 const tabs = [];   // saved state of each tab; the active tab's entry is null (its state lives in S)
 let active = -1;
-const snapshot = () => ({ bytes: S.bytes, name: S.name, password: S.password, annots: S.annots, ocr: S.ocr, undo: S.undo,
+const snapshot = () => ({ bytes: S.bytes, name: S.name, password: S.password, annots: S.annots, ocr: S.ocr, undo: S.undo, redo: S.redo, id: S.id, private: S.private,
   dirty: S.dirty, zoom: S.zoom, chat: S.chat, scroll: viewer.scrollTop / Math.max(1, viewer.scrollHeight) });
 
 function renderTabs() {
@@ -64,7 +65,7 @@ async function switchTab(i) {
   tabs[active] = snapshot();
   const t = tabs[i];
   active = i;
-  Object.assign(S, { annots: t.annots, ocr: t.ocr, undo: t.undo, zoom: t.zoom, chat: t.chat });
+  Object.assign(S, { annots: t.annots, ocr: t.ocr, undo: t.undo, redo: t.redo, id: t.id, private: t.private, zoom: t.zoom, chat: t.chat });
   await loadBytes(t.bytes, t.name, { keepAnnots: true, password: t.password });
   S.dirty = t.dirty; tabs[i] = null;
   updateUndo();
@@ -73,6 +74,7 @@ async function switchTab(i) {
 async function closeTab(i) {
   const t = i === active ? { dirty: S.dirty, name: S.name } : tabs[i];
   if (t.dirty && !confirm(`"${t.name}" has unsaved changes. Close it anyway?`)) return;
+  forget(i === active ? S.id : t.id);
   if (i === active) await switchTab(i > 0 ? i - 1 : 1);
   tabs.splice(i, 1);
   if (active > i) active--;
@@ -89,8 +91,9 @@ async function closeDoc() {
   if (!S.pdf) return true;
   if (tabs.length > 1) { await closeTab(active); return false; }
   if (S.dirty && !confirm('You have unsaved changes. Close without saving?')) return false;
+  forget(S.id);
   S.pages.forEach(unrender); await S.pdf.destroy();
-  Object.assign(S, { pdf: null, bytes: null, name: '', pages: [], annots: [], ocr: {}, undo: [], dirty: false,
+  Object.assign(S, { pdf: null, bytes: null, name: '', pages: [], annots: [], ocr: {}, undo: [], redo: [], dirty: false,
     chat: [], aiDoc: null, password: null, encrypted: false, selected: null });
   tabs.length = 0; active = -1;
   pagesEl.innerHTML = ''; $('#docName').textContent = 'No file open';
@@ -123,7 +126,7 @@ function hasWord(bytes, word) {
   return false;
 }
 
-export async function loadBytes(bytes, name, { keepAnnots = false, newTab = false, password = null } = {}) {
+export async function loadBytes(bytes, name, { keepAnnots = false, newTab = false, password = null, prev = null, id = 0, priv = false } = {}) {   // prev = fileState() from before, so Undo can go back to it
   keepTyping();
   busy('Opening…');
   try {
@@ -138,11 +141,12 @@ export async function loadBytes(bytes, name, { keepAnnots = false, newTab = fals
     if (newTab && S.pdf && isDesktop()) { tabs[active] = snapshot(); active = tabs.length; tabs.push(null); }
     if (active < 0) { active = 0; tabs.push(null); }
     if (S.pdf) { S.pages.forEach(unrender); await S.pdf.destroy(); }
-    S.pdf = pdf; S.hasForm = null; const news = S.scrub; S.scrub = null; S.warned = false;
+    S.pdf = pdf; S.hasForm = null; const news = S.scrub; S.scrub = null; if (!prev) { S.warned = false; if (!keepAnnots) S.private = priv; }
     S.signed = hasWord(bytes, '/ByteRange'); S.limited = !pw && !!(await pdf.getPermissions());
     S.aiDoc = null;
     S.bytes = bytes; S.name = name; S.encrypted = encrypted; S.password = pw;
-    if (!keepAnnots) { S.annots = []; S.ocr = {}; S.undo = []; S.dirty = false; S.chat = []; }
+    if (!keepAnnots) { S.annots = []; S.ocr = {}; S.undo = []; S.redo = []; S.dirty = false; S.chat = []; if (!prev) { if (!newTab) forget(S.id); S.id = id || newId(); } }
+    if (prev) { S.undo = [...prev.undo, prev]; S.redo = []; trimUndo(); S.dirty = true; }
     S.selected = null;
     $('#docName').textContent = name;
     $('#welcome').hidden = true; $('#tools').hidden = false; $('#pageInfo').hidden = false;
@@ -342,18 +346,33 @@ const redrawPage = n => drawAnnots(S.pages[n - 1]);
 
 /* ---------------- Undo ---------------- */
 
-function pushUndo() {
-  S.undo.push(JSON.stringify(S.annots));
-  if (S.undo.length > 30) S.undo.shift();
-  S.dirty = true; updateUndo();
+// A step is either the marks (text), or the whole file from before a tool rebuilt it (fileState).
+export const fileState = () => ({ file: true, bytes: S.bytes, name: S.name, password: S.password, annots: S.annots, ocr: S.ocr, undo: S.undo });
+function trimUndo() {
+  if (S.undo.length > 60) S.undo.splice(0, S.undo.length - 60);
+  let room = 80e6, files = 0;   // old copies of the file take memory: keep the newest ones that fit
+  for (let i = S.undo.length - 1; i >= 0; i--) if (S.undo[i].file) { room -= S.undo[i].bytes.length; S.undo[i].undo = null; if (++files > 1 && (room < 0 || files > 5)) { S.undo.splice(0, i + 1); break; } }
 }
-function updateUndo() { $('#btnUndo').disabled = !S.undo.length; if (tabs.length > 1) renderTabs(); }
-$('#btnUndo').onclick = () => {
-  if (!S.undo.length) return;
-  S.annots = JSON.parse(S.undo.pop());
-  S.selected = null;
-  S.pages.forEach(drawAnnots); updateUndo();
-};
+function pushSnap(snap) { S.undo.push(snap); S.redo = []; trimUndo(); S.dirty = true; updateUndo(); }
+function pushUndo() { pushSnap(JSON.stringify(S.annots)); }
+function updateUndo() {
+  $('#btnUndo').disabled = !S.undo.length; document.querySelectorAll('.redo').forEach(b => (b.disabled = !S.redo.length));
+  if (tabs.length > 1) renderTabs(); remember();
+}
+let stepping = false;
+async function step(from, to) {
+  if (!S.pdf || stepping || !S[from].length) return;
+  const s = S[from].pop(); S.selected = null; S.dirty = true;
+  if (!s.file) { S[to].push(JSON.stringify(S.annots)); S.annots = JSON.parse(s); S.pages.forEach(drawAnnots); return updateUndo(); }
+  stepping = true;
+  try {
+    S[to].push({ ...fileState(), undo: null }); const top = viewer.scrollTop;
+    S.annots = s.annots; S.ocr = s.ocr;
+    await loadBytes(s.bytes, s.name, { keepAnnots: true, password: s.password }); S.dirty = true; viewer.scrollTop = top; updateUndo();
+  } finally { stepping = false; }
+}
+export const undo = () => step('undo', 'redo'), redo = () => step('redo', 'undo');
+$('#btnUndo').onclick = undo;
 
 export function addAnnots(list) {
   pushUndo();
@@ -371,11 +390,10 @@ export function setAnswer(...list) {   // several at once = one Undo
   }
   S.pages.forEach(p => p.fields?.length && drawAnnots(p));
 }
-/** The full list (js/forms.js) wrote the answers into the file, so the ones waiting here, and in Undo, are done. */
+/** The full list (js/forms.js) wrote the answers into the file, so the ones waiting here are done. */
 export function dropAnswers() {
   const rest = list => list.filter(a => a.type !== 'field');
   S.annots = rest(S.annots);
-  S.undo = S.undo.map(u => JSON.stringify(rest(JSON.parse(u)))).filter((u, i, all) => u !== (all[i + 1] ?? JSON.stringify(S.annots)));
 }
 
 /* ---------------- Tools ---------------- */
@@ -561,7 +579,7 @@ function wireOverlay(p) {
       const r = { x: Math.min(x, d.x0), y: Math.min(y, d.y0), w: Math.abs(x - d.x0), h: Math.abs(y - d.y0) };
       if (r.w > 2 && r.h > 2) addAnnots([{ type: S.tool === 'whiteout' || S.tool === 'redact' ? S.tool : 'highlight', page: p.num, ...r, color: S.style.hl }]);
     } else if (d.kind === 'move') {
-      if (d.moved) { S.undo.push(d.snap); S.dirty = true; updateUndo(); }
+      if (d.moved) pushSnap(d.snap);
       else if (e.type === 'pointerup') editSheet(byId(S.selected));
     }
   };
@@ -651,7 +669,7 @@ function imageSheet(a) {
     $('#sv', body).textContent = s.value; redrawPage(a.page);
   };
   $('#del', body).onclick = () => { deleteAnnot(a); closeSheet(); };
-  $('#ok', body).onclick = () => { if (JSON.stringify(S.annots) !== snap) { S.undo.push(snap); S.dirty = true; updateUndo(); } closeSheet(); };
+  $('#ok', body).onclick = () => { if (JSON.stringify(S.annots) !== snap) pushSnap(snap); closeSheet(); };
 }
 
 function simpleSheet(a, label) {
@@ -768,7 +786,7 @@ async function getOutput() {
 async function save() {
   const bytes = await getOutput(); if (!bytes) return;
   downloadBytes(bytes, outName());
-  S.dirty = false; if (!native) toast('Saved to Downloads.'); renderTabs();
+  S.dirty = false; forget(S.id); if (!native) toast('Saved to Downloads.'); renderTabs();
   if (S.scrub) { const { scrubNews } = await import('./scrub.js'); if (!scrubNews()) setTimeout(() => toast('Blacked-out words are gone from the saved copy, bookmarks and comments too. Your original file still has them.', 6000), 1500); }
 }
 
@@ -799,13 +817,13 @@ async function lazy(file, fn) {
 
 /** Locks marks onto the pages before tools that rebuild the file. Returns false if user cancels. */
 export function confirmBake() {
-  return !S.annots.length && !Object.keys(S.ocr).length ? true
-    : confirm('Your marks will be locked onto the pages (they can no longer be moved or edited). Continue?');
+  return !mayChange() ? false : !S.annots.length && !Object.keys(S.ocr).length ? true
+    : confirm('Your marks will be locked onto the pages (they can no longer be moved or edited, but Undo can bring them back). Continue?');
 }
 
 const ACTIONS = {
   open: () => { $('#filePdf').value = ''; $('#filePdf').click(); },
-  save, share,
+  save, share, redo,
   reader: () => S.pdf ? openReader() : toast('Open a PDF first.'),
   forms: () => S.pdf ? openForms() : toast('Open a PDF first.'),
   ocr: () => S.pdf ? openOcr(S.current || 1) : toast('Open a PDF first.'),
@@ -847,7 +865,7 @@ $('#filePdf').addEventListener('change', async e => {
 // Word, Excel and PowerPoint files are turned into a PDF first, then opened like any PDF.
 async function openAnyFile(bytes, name) {
   if (isLockedFile(bytes)) {
-    try { const f = await openLockedFile(bytes); if (f) await loadBytes(f.bytes, f.name, { newTab: true }); }
+    try { const f = await openLockedFile(bytes); if (f) await loadBytes(f.bytes, f.name, { newTab: true, priv: true }); }
     catch (e) { toast(e.message || String(e), 4500); }
     return;
   }
@@ -893,13 +911,23 @@ if ('launchQueue' in window) launchQueue.setConsumer(async p => {
     setTool('hand'); await openAnyFile(new Uint8Array(await f.arrayBuffer()), f.name);
   }
 });
+setKeeper(() => [...tabs.map((t, i) => (i === active ? null : t)), S.pdf && { ...fileState(), id: S.id, dirty: S.dirty, private: S.private }].filter(t => t?.dirty && !t.password && !t.private));
+offerBack(async t => { nextId = Math.max(nextId, ...t.annots.map(a => a.id || 0)) + 1; await loadBytes(t.bytes, t.name, { newTab: true, id: t.id }); S.annots = t.annots; S.ocr = t.ocr; S.dirty = true; S.pages.forEach(drawAnnots); updateUndo(); });
+
+// Keyboard shortcuts on computers
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const typing = /^(input|textarea|select)$/i.test(e.target.tagName), k = e.key.toLowerCase(), open = !$('#sheet').hidden;
+  const go = { z: !typing && !open && (e.shiftKey ? redo : undo), y: !typing && !open && redo, s: !open && S.pdf && save, o: !open && ACTIONS.open, p: !open && S.pdf && ACTIONS.print, f: !open && S.pdf && ACTIONS.find }[k];
+  if (go) { e.preventDefault(); go(); }
+});
 window.onIncomingFile = openIncoming;
 openIncoming();
 
 // Lock screen + Private files (js/vault.js)
 initLock({
   getOutput, outName, hasPdf: () => !!S.pdf,
-  openBytes: (bytes, name) => loadBytes(bytes, name, { newTab: true }),
+  openBytes: (bytes, name) => loadBytes(bytes, name, { newTab: true, priv: true }),
   pickFile: () => $('#filePdf').click(),
 });
 

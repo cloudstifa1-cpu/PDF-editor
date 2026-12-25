@@ -28,6 +28,7 @@
   <button id="btnSave" class="btn primary" data-act="save" hidden>Save</button>
   <button id="btnAI" class="btn icon" title="AI Assistant" data-act="ai" aria-label="AI Assistant"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="var(--accent)" d="M10 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1zM19 15l1 2.500 2.500 1-2.500 1-1 2.500-1-2.500-2.500-1 2.500-1z"/></svg></button>
   <button id="btnUndo" class="btn icon" title="Undo" disabled>↶</button>
+  <button id="btnRedo" class="btn icon redo wide" title="Redo" data-act="redo" disabled>↷</button>
   <button id="btnMenu" class="btn icon" title="More">⋮</button>
 </header>
 <div id="tabs" hidden></div>
@@ -37,6 +38,7 @@
     <h1>PDF Editor</h1>
     <p class="company">EverLife Software</p>
     <p class="intro">Open a PDF to read, mark up, fill, and sign it. Word, Excel and PowerPoint files open too — they turn into a PDF. Your files stay on your device, with one exception: when you use the AI Assistant, your document is sent online to the AI service you picked.</p>
+    <div id="getBack" hidden></div>
     <button class="btn big" data-act="create">Create a PDF</button>
     <button class="btn big" data-act="templates">Start from a template</button>
     <button class="btn big" data-act="combine">Combine files</button>
@@ -80,6 +82,7 @@
     </div>
     <h3>Edit</h3>
     <div class="menu-group">
+      <button class="btn row redo" data-act="redo" disabled>Redo<small>put back what Undo took</small></button>
       <button class="btn row" data-act="forms">Fill form fields</button>
       <button class="btn row" data-act="pdfimages">Edit pictures<small>in this page</small></button>
       <button class="btn row" data-act="ocr">OCR this page<small>scan → text</small></button>

@@ -19,8 +19,8 @@ android {
         applicationId 'com.everlife.pdfeditor'
         minSdk 29
         targetSdk 34
-        versionCode 28
-        versionName '5.7.0'
+        versionCode 29
+        versionName '5.8.0'
     }
     signingConfigs {
         // Private release key (EverLife). It is NEVER in this repo. The build reads it from:
