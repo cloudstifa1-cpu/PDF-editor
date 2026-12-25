@@ -40,7 +40,7 @@ async function phrases(p, squares) {
   const items = (p.text ||= await p.page.getTextContent()).items.filter(i => i.str?.trim()), pen = document.createElement('canvas').getContext('2d'); pen.font = '100px Helvetica,Arial,sans-serif';
   if (items.length) return items.flatMap(i => {
     const at = placeOf(p.vp, i), all = pen.measureText(i.str).width || 1, out = []; let m; const re = /(?:(?!_{2,}|(?:[.…·] ?){6,}|\s{3,}).)+/gs;
-    while ((m = re.exec(i.str))) if (m[0].trim()) out.push({ str: m[0].trim(), x: at.x + at.w * pen.measureText(i.str.slice(0, m.index)).width / all, y: at.y, w: at.w * pen.measureText(m[0].trimEnd()).width / all, h: at.h });
+    while ((m = re.exec(i.str))) if (m[0].trim()) out.push({ real: true, str: m[0].trim(), x: at.x + at.w * pen.measureText(i.str.slice(0, m.index)).width / all, y: at.y, w: at.w * pen.measureText(m[0].trimEnd()).width / all, h: at.h });
     const dots = /(?:[.…·] ?){8,}/.exec(i.str); if (dots && !/^\s*\d/.test(i.str.slice(dots.index + dots[0].length))) out.push({ dots: true, str: '', x: at.x + at.w * pen.measureText(i.str.slice(0, dots.index)).width / all, y: at.y, w: at.w * pen.measureText(dots[0]).width / all, h: at.h });
     return out;
   });
@@ -62,7 +62,8 @@ export async function findBlanks(p) {
   const pt = a => ({ x: a.x0 / k, y: a.y0 / k, w: (a.x1 - a.x0) / k, h: (a.y1 - a.y0) / k });
 
   // 1. empty areas with a line all around: tick squares and cells
-  const { id, areas: light } = areas(pic, 0, 1, true), cells = new Map(), small = [], full = [];
+  const { id, areas: light } = areas(pic, 0, 1, true), cells = new Map(), small = [], full = [], rounds = [];
+  const round = a => { const cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2, r = (a.x1 - a.x0) / 2; let ok = 0; for (let i = 0; i < 24; i++) { const t = i * Math.PI / 12, spot = f => id[Math.round(cy + Math.sin(t) * r * f - .5) * W + Math.round(cx + Math.cos(t) * r * f - .5)] === a.n; if (spot(.82) && !spot(1.18)) ok++; } return ok >= 22 && ink(a.x0 - 3 * k, a.y0 - 3 * k, a.x1 + 3 * k, a.y0 - 2 * k) < .2; };   // a real circle, not a letter
   for (const a of light) {
     if (!a.x0 || !a.y0 || a.x1 === W || a.y1 === H) continue; const r = pt(a), solid = a.dots / ((a.x1 - a.x0) * (a.y1 - a.y0));
     if (r.w >= 5.5 && r.w <= 22 && r.h >= 5.5 && r.h <= 22 && solid > .9) {
@@ -70,6 +71,7 @@ export async function findBlanks(p) {
       const o = 4 * k, ring = [ink(a.x0, a.y0 - o - 1, a.x1, a.y0 - o + 1), ink(a.x0, a.y1 + o - 1, a.x1, a.y1 + o + 1), ink(a.x0 - o - 1, a.y0, a.x0 - o + 1, a.y1)];
       if (ring.filter(v => v > .45).length < 2) small.push({ ...r, n: a.n }); cells.set(a.n, a); continue;
     }
+    if (r.w >= 6 && r.w <= 20 && Math.abs(r.w - r.h) < 1.3 && solid > .7 && solid < .87 && round(a)) { rounds.push({ kind: 'round', x: r.x - .5, y: r.y - .5, w: r.w + 1, h: r.h + 1 }); continue; }
     if (r.w < 20 || r.h < 9) continue; cells.set(a.n, a); if (r.h > p.h * .7) continue;
     const i = 2 * k + (a.x1 - a.x0) * .004, spots = ink(a.x0 + i, a.y0 + i, a.x1 - i, a.y1 - i);
     if (solid > .9 && spots < .003) out.push({ kind: 'text', cell: true, ...r, x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2, multi: r.h > 34 });
@@ -82,7 +84,8 @@ export async function findBlanks(p) {
     row.forEach(t => used.add(t)); const end = row.at(-1);
     if (row.length > 2) out.push({ kind: 'text', x: s.x, y: s.y, w: end.x + end.w - s.x, h: s.h }); else row.filter(t => !t.thin).forEach(t => out.push({ kind: 'check', x: t.x - .5, y: t.y - .5, w: t.w + 1, h: t.h + 1 }));
   }
-  const words = await phrases(p, out.filter(o => o.kind === 'check'));
+  const words = await phrases(p, [...out.filter(o => o.kind === 'check'), ...rounds]);
+  for (const o of rounds) if (!words.some(w => w.real && meet(w, o, 2))) out.push(o);
   // 2. cells with their question printed inside, and room left for the answer
   for (const r of full) {
     const next = out.some(o => o.cell && ((Math.abs(o.x - 1 - r.x) < 4 && Math.abs(o.y - r.y - r.h) < 5) || (Math.abs(o.x - r.x - r.w) < 5 && Math.abs(o.y - 1 - r.y) < 4))); if (next) continue;   // it's a heading: the blank is beside or under it
@@ -118,10 +121,18 @@ export async function findBlanks(p) {
   for (const o of list) {
     if (o.label) continue; const mid = o.y + o.h / 2, level = said.filter(w => w.y - 2 < o.y + o.h && w.y + w.h + 2 > mid && !meet(w, o, 2));
     const near = (ws, gap, most) => ws.map(w => [gap(w), w]).filter(([d]) => d > -5 && d < most).sort((a, b) => a[0] - b[0])[0]?.[1];
-    const left = near(level.filter(w => !list.some(q => q !== o && q.kind !== 'check' && Math.abs(q.y - o.y) < 8 && q.x > w.x && q.x < o.x)), w => o.x - w.x - w.w, 200), right = near(level, w => w.x - o.x - o.w, 40);
+    const left = near(level.filter(w => !list.some(q => q !== o && !/check|round/.test(q.kind) && Math.abs(q.y - o.y) < 8 && q.x > w.x && q.x < o.x)), w => o.x - w.x - w.w, 200), right = near(level, w => w.x - o.x - o.w, 40);
     const over = most => near(said.filter(w => w.x < o.x + Math.min(o.w, 150) && w.x + w.w > o.x), w => o.y - w.y - w.h, most), under = o.line && near(said.filter(w => w.x < o.x + o.w && w.x + w.w > o.x), w => w.y - o.y - o.h, 14);
-    o.label = clean((o.kind === 'check' ? right || left : o.cell ? left || above(o) || over(22) : left || under || over(22))?.str).slice(0, 80).replace(/^\p{Ll}/u, c => c.toUpperCase());
+    o.label = clean((o.kind === 'check' || o.kind === 'round' ? right || left : o.cell ? left || above(o) || over(22) : left || under || over(22))?.str).slice(0, 80).replace(/^\p{Ll}/u, c => c.toUpperCase());
   }
   for (const o of list) if (o.kind === 'text' && !o.cell && /\bsignature\b|\bsign(ed)?( here| by)?$/i.test(o.label)) o.kind = 'sign';
+  // round marks side by side, or under each other, are choices of one question
+  const loose = new Set(list.filter(o => o.kind === 'round'));
+  for (const o of [...loose]) {
+    if (!loose.has(o)) continue; const row = [...loose].filter(q => Math.abs(q.y - o.y) < 4); let set = row.length > 1 ? row : [o];
+    if (set.length === 1) for (let last = o, q; (q = [...loose].find(q => q !== last && !set.includes(q) && Math.abs(q.x - o.x) < 3 && q.y > last.y && q.y - last.y < 34));) set.push(last = q);
+    set.forEach(q => loose.delete(q)); if (set.length < 2) { o.kind = 'check'; continue; }
+    const f = set[0], title = said.filter(w => !set.some(q => clean(w.str).startsWith(q.label)) && w.x + w.w < f.x + 4 && w.y - 2 < f.y + f.h && w.y + w.h + 2 > f.y).sort((a, b) => b.x - a.x)[0]; list.splice(list.indexOf(f), 1, { ...f, kind: 'pick', label: clean(title?.str), spots: set.map(({ x, y, w, h, label }) => ({ x, y, w, h, label })) }); set.slice(1).forEach(q => list.splice(list.indexOf(q), 1));
+  }
   return list;
 }
