@@ -42,6 +42,7 @@ jobs:
           pip install playwright
           python -m playwright install --with-deps chromium
           python tests/test_pinch.py
+          python tests/test_keepform.py
 
       - name: Word / Excel / PowerPoint to PDF test
         run: python tests/test_office.py

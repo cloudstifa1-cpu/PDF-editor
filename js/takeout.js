@@ -6,6 +6,7 @@ import { placeOf, touch, dropUnused } from './redact.js';
 import { wordSpots, coversOn as coversOf } from './pagewords.js';
 import { openLib } from './export.js';
 import { hiddenText } from './ghost.js';
+import { Path, cutPath, wipePicture, inverse } from './wipe.js';
 
 const mul = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
@@ -121,7 +122,7 @@ async function fontsOf(src, res, cache) {
 
 /** job = {doc, covers (in the PDF's own coordinates), cache, removed, picture}. Returns new instructions, or null if nothing changed. */
 async function strip(job, src, res, ctm, deep = 0) {
-  const L = PDFLib, N = L.PDFName.of, ctx = job.doc.context, fonts = await fontsOf(src, res, job.cache), edits = [], forms = [], marked = [];
+  const L = PDFLib, N = L.PDFName.of, ctx = job.doc.context, fonts = await fontsOf(src, res, job.cache), edits = [], forms = [], pics = [], marked = [], solid = job.covers.filter(c => !c.words); let path = null, clip = false;
   let g = { ctm, font: null, size: 0, tc: 0, tw: 0, th: 1, tl: 0, rise: 0, mode: 0 }, tm = [1, 0, 0, 1, 0, 0], tlm = tm; const stack = [];
   const v = (a, i) => (a[i]?.t === 'num' ? a[i].v : 0), mat = a => [0, 1, 2, 3, 4, 5].map(i => v(a, i));
   const under = (m, w, y0, y1) => {   // how much of a box is covered: tested on a small grid, so slanted text works too
@@ -150,8 +151,28 @@ async function strip(job, src, res, ctm, deep = 0) {
     if (skip) gap(); put();
     edits.push([s, e, `${lead}[${out}] TJ`]); marked.forEach(m => (m.cut = true));
   };
+  const paint = (how, s, e) => {   // a drawn shape: its covered part is cut away
+    const p = path, wasClip = clip; path = null; clip = false; if (!p || !solid.length || !how) return;
+    if (how.close) p.close(); const text = cutPath(p, g.ctm, solid, how); if (text === null) return;
+    job.drawn = true; edits.push([p.at, e, text + (wasClip ? src.slice(p.at, s) + ' n ' : '')]);
+  };
   readOps(src, (op, a, s, e) => {
+    if (/^(m|re)$/.test(op) && !path) path = new Path(s);
     switch (op) {
+      case 'm': path.move(v(a, 0), v(a, 1)); break;
+      case 'l': path?.line(v(a, 0), v(a, 1)); break;
+      case 'c': path?.curve(...mat(a)); break;
+      case 'v': path?.curve(...path.now, ...mat(a).slice(0, 4)); break;
+      case 'y': path?.curve(...mat(a).slice(0, 4), v(a, 2), v(a, 3)); break;
+      case 'h': path?.close(); break;
+      case 're': path.rect(...mat(a).slice(0, 4)); break;
+      case 'W': case 'W*': clip = true; break;
+      case 'n': paint(null, s, e); break;
+      case 'S': paint({ stroke: true }, s, e); break;
+      case 's': paint({ stroke: true, close: true }, s, e); break;
+      case 'f': case 'F': case 'f*': paint({ fill: true, evenOdd: op === 'f*' }, s, e); break;
+      case 'B': case 'B*': paint({ fill: true, stroke: true, evenOdd: op === 'B*' }, s, e); break;
+      case 'b': case 'b*': paint({ fill: true, stroke: true, close: true, evenOdd: op === 'b*' }, s, e); break;
       case 'q': stack.push({ ...g }); break;
       case 'Q': if (stack.length) g = stack.pop(); break;
       case 'cm': g.ctm = mul(mat(a), g.ctm); break;
@@ -178,7 +199,7 @@ async function strip(job, src, res, ctm, deep = 0) {
       case 'BI': { const h = under(g.ctm, 1, 0, 1); if (h && !h.c.words) job.picture = true; if (job.covers.some(c => touches(g.ctm, c) && !c.words)) job.picture = true; break; }
       case 'Do': {
         const st = res?.lookup(N('XObject'))?.lookup(N(a[0]?.v || '')); if (!st?.dict) break;
-        if (st.dict.lookup(N('Subtype')) === N('Image')) { for (const c of job.covers) if (touches(g.ctm, c)) { if (c.words) c.onPicture = true; else job.picture = true; } }
+        if (st.dict.lookup(N('Subtype')) === N('Image')) { let hit = false; for (const c of job.covers) if (touches(g.ctm, c)) { if (c.words) c.onPicture = true; else hit = true; } if (hit) pics.push({ st, ctm: g.ctm, s: a[0].s, e: a[0].e, name: a[0].v }); }
         else if (deep < 8) forms.push({ st, ctm: g.ctm, s: a[0].s, e: a[0].e, name: a[0].v });
       }
     }
@@ -193,8 +214,14 @@ async function strip(job, src, res, ctm, deep = 0) {
     const list = res.lookup(N('XObject')).clone(ctx); let n = 1; while (list.has(N('EvX' + n))) n++;
     list.set(N('EvX' + n), ctx.register(st)); res.set(N('XObject'), list); edits.push([f.s, f.e, '/EvX' + n]); f.done = true;
   }
+  for (const f of pics) {   // photos: a copy with white under the covers
+    const back = inverse(f.ctm), areas = solid.filter(c => touches(f.ctm, c)).map(c => [[c.x0, c.y0], [c.x1, c.y0], [c.x1, c.y1], [c.x0, c.y1]].map(([x, y]) => { const [u, w] = apply(back || f.ctm, x, y); return [u, 1 - w]; }));
+    const ref = back && await wipePicture(job.doc, f.st, areas); if (!ref) { job.picture = true; continue; }
+    const list = res.lookup(N('XObject')).clone(ctx); let n = 1; while (list.has(N('EvP' + n))) n++;
+    list.set(N('EvP' + n), ref); res.set(N('XObject'), list); edits.push([f.s, f.e, '/EvP' + n]); f.done = true; job.drawn = true;
+  }
   if (!edits.length) return null;
-  const gone = new Set(forms.filter(f => f.done).map(f => f.name)); forms.filter(f => !f.done).forEach(f => gone.delete(f.name));
+  const all = [...forms, ...pics], gone = new Set(all.filter(f => f.done).map(f => f.name)); all.filter(f => !f.done).forEach(f => gone.delete(f.name)); if (src) readOps(src, (op, a) => { if (op === 'Do' && !all.some(f => f.s === a[0]?.s)) gone.delete(a[0]?.v); });
   if (gone.size) { const list = res.lookup(N('XObject')); gone.forEach(n => list.delete(N(n))); }
   edits.sort((x, y) => x[0] - y[0]);
   let out = '', at = 0; for (const [s, e, t] of edits) { out += src.slice(at, s) + t; at = e; }
@@ -227,7 +254,7 @@ export async function takeOut(doc) {
         for (const k of ['Thumb', 'PieceInfo']) node.delete(N(k)); changed.add(pages[P.num - 1].ref.toString());
       }
     } catch (e) { console.warn('take out words, page', P.num, e); redo.add(P.num); }
-    if (job.picture || (job.ghost && covers.some(c => c.words && c.onPicture))) redo.add(P.num);
+    if (job.picture || (job.drawn && job.unsure) || (job.ghost && covers.some(c => c.words && c.onPicture))) redo.add(P.num);
   }
   if (changed.size) for (const [, o] of ctx.enumerateIndirectObjects()) {   // spelled-out copies kept for screen readers
     if (o instanceof L.PDFDict && o.has(N('S')) && (o.has(N('ActualText')) || o.has(N('E'))) && (!o.has(N('Pg')) || changed.has(String(o.get(N('Pg')))))) { o.delete(N('ActualText')); o.delete(N('E')); }
@@ -259,14 +286,14 @@ async function leftOver(page, P) {
 }
 
 /** Rebuilds one page as a picture with the covered spots painted white. Form boxes, links and the page's shape stay. */
-async function asPicture(doc, page, P) {
-  const { PDFName, StandardFonts, degrees } = PDFLib, covers = coversOf(P), v1 = P.vp, base = page.getViewport({ scale: 1 }), k = Math.min(200 / 72, Math.sqrt(8e6 / (base.width * base.height))), vp = page.getViewport({ scale: k });
+export async function asPicture(doc, page, P, { covers = coversOf(P), k = 0, quality = .88 } = {}) {
+  const { PDFName, StandardFonts, degrees } = PDFLib, v1 = P.vp, base = page.getViewport({ scale: 1 }); k = Math.min(k || 99, 200 / 72, Math.sqrt(8e6 / (base.width * base.height))); const vp = page.getViewport({ scale: k });
   const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
   await page.render({ canvasContext: g, viewport: vp, annotationMode: 0 }).promise;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; 
   for (const b of covers) { g.fillStyle = b.fill || '#fff'; g.fillRect(b.x * k, b.y * k, b.w * k, b.h * k); }
-  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88)); c.width = 0;
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', quality)); c.width = 0;
   const img = await doc.embedJpg(new Uint8Array(await blob.arrayBuffer())), font = await doc.embedFont(StandardFonts.Helvetica), pg = doc.getPages()[P.num - 1], node = pg.node, N = s => PDFName.of(s);
   node.delete(N('Contents')); node.set(N('Resources'), doc.context.obj({})); for (const n of ['Thumb', 'PieceInfo', 'Group']) node.delete(N(n));
   const fresh = PDFLib.PDFPage.of(node, pg.ref, doc), at = (x, y) => v1.convertToPdfPoint(x, y);

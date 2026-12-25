@@ -1,7 +1,8 @@
 // Compress (make the file smaller) and password protection.
 import { S, loadBytes, confirmBake, pdfjsLib, fileState } from './app.js';
 import { buildPdf, openLib } from './export.js';
-import { pageImage } from './convert.js';
+import { asPicture } from './takeout.js';
+import { dropUnused } from './redact.js';
 import { $, openSheet, closeSheet, toast, busy, deliver, fmtSize, esc } from './ui.js';
 
 const base = () => S.name.replace(/\.pdf$/i, '');
@@ -12,7 +13,7 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 export function openCompress() {
   const body = openSheet(`<h2>Compress</h2><p>Now: <b>${fmtSize(S.bytes.length)}</b></p>
     <label class="radio"><input type="radio" name="m" value="smart" checked><span><b>Smart</b> — shrinks photos inside the PDF. Text stays sharp and copyable.</span></label>
-    <label class="radio"><input type="radio" name="m" value="strong"><span><b>Strong</b> — every page becomes a picture. Much smaller for scans, but text can't be copied or searched.</span></label>
+    <label class="radio"><input type="radio" name="m" value="strong"><span><b>Strong</b> — every page becomes a picture. Much smaller for scans. Words can still be found, but not edited. Form boxes keep working.</span></label>
     <label class="radio"><input type="radio" name="m" value="tiny"><span><b>Smallest</b> — like Strong, lower quality. Good for email limits.</span></label>
     <div class="actions"><button class="btn" id="x">Cancel</button><button class="btn primary" id="go">🗜️ Compress</button></div>`);
   $('#x', body).onclick = closeSheet;
@@ -90,24 +91,20 @@ async function smart() {
   return await doc.save({ useObjectStreams: true });
 }
 
-/** Turns every page into a JPEG picture page. */
+/** Turns every page into a JPEG picture. Form boxes, links, comments and bookmarks stay as they are. */
 async function raster(dpi, quality) {
   busy('Getting file ready…');
-  const src = S.annots.length || Object.keys(S.ocr).length
-    ? await pdfjsLib.getDocument({ data: await buildPdf(S) }).promise : null;
-  const pdf = src || S.pdf;
+  const bytes = await buildPdf(S), pdf = await pdfjsLib.getDocument({ data: bytes.slice(0), ...(S.password ? { password: S.password } : {}) }).promise;
   try {
-    const doc = await PDFLib.PDFDocument.create();
+    const doc = await openLib(bytes, S.password);
     for (let n = 1; n <= pdf.numPages; n++) {
       busy(`Compressing page ${n} of ${pdf.numPages}…`);
-      const im = await pageImage(pdf, n, dpi, 'image/jpeg', quality);
-      const img = await doc.embedJpg(new Uint8Array(await im.blob.arrayBuffer()));
-      doc.addPage([im.ptW, im.ptH]).drawImage(img, { x: 0, y: 0, width: im.ptW, height: im.ptH });
-      await tick();
+      const page = await pdf.getPage(n); await asPicture(doc, page, { num: n, vp: page.getViewport({ scale: 1 }) }, { covers: [], k: dpi / 72, quality });
+      page.cleanup(); await tick();
     }
-    busy('Saving…');
-    return await doc.save();
-  } finally { if (src) src.destroy(); }
+    busy('Saving…'); dropUnused(doc);
+    return await doc.save({ useObjectStreams: true });
+  } finally { pdf.destroy(); }
 }
 
 /* ---------------- Password protection ---------------- */

@@ -44,7 +44,7 @@ function paeth(a, b, c) {
   return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
 }
 
-function unpredict(data, rowLen, bpp, rows) {
+export function unpredict(data, rowLen, bpp, rows) {
   const out = new Uint8Array(rowLen * rows), prev = new Uint8Array(rowLen);
   let p = 0;
   for (let r = 0; r < rows && p < data.length; r++) {

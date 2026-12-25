@@ -88,6 +88,17 @@ try:
             g = start('covered.pdf'); g.evaluate(JS, [[1, 'HIDEME'], [1, 'KERNWORD']]); s = g.evaluate("async () => { const { S } = await import('/js/app.js'), { wordsNow } = await import('/js/pagewords.js'); return (await wordsNow(S.pages[0])).map(i => i.str).join(' '); }")
             check('partly covered lines lose only the covered words', 'HIDEME' not in s and 'KERNWORD' not in s and 'Shared' in s and 'footer' in s and 'Before' in s and 'after the word' in s, s)
 
+            # drawings and photos under White-out: only the covered part goes, the page stays a real page
+            g = start('drawn.pdf'); spots = [(90, 100, 90, 100), (200, 280, 100, 24), (280, 380, 120, 130), (80, 380, 60, 60), (100, 620, 60, 100), (340, 630, 60, 120)]
+            g.evaluate("async list => { const { addAnnots } = await import('/js/app.js'); addAnnots(list.map(([x, y, w, h]) => ({ type: 'whiteout', page: 1, x, y, w, h }))); }", spots); out = save(g, 'drawn.pdf'); raw = isolated(out); r = PdfReader(out); body = r.pages[0].get_contents().get_data().decode('latin1')
+            check('drawings: the words and the page stay real', 'KEEPTHISTEXT' in text(out) and '/Font' in r.pages[0]['/Resources'] and len(r.pages[0].images) == 2, len(r.pages[0].images))
+            check('drawings: nothing outside the white spots changed', same(g, out, 1) < 40, same(g, out, 1))
+            check('drawings: a covered logo is gone from the file', '131.5 601.5' not in raw and '110 690' not in raw); check('drawings: a line loses only its covered part', '550 500 l' in body and not re.search(r'50 500 m\s+550 500 l', body), body[:1500])
+            bare = re.sub(r'(?s)EVWHITE.*', '', body); check('drawings: half of a shape goes', not re.search(r'300 300 200 100 re', body), body[:1500])
+            ph = sorted((i.image.convert('RGB') for i in r.pages[0].images), key=lambda i: -i.width); px = ph[0].getpixel((160, 150)), ph[0].getpixel((30, 30)), ph[0].getpixel((210, 110)); check('photos: the covered part is wiped, the rest stays', min(px[0]) > 240 and px[1][2] < 120 and px[2][2] > 150, (ph[0].size, px))
+            check('photos: a see-through picture works too', min(ph[1].getpixel((40, 100))) > 240 and ph[1].getpixel((150, 100))[0] > 150 and ph[1].getpixel((150, 100))[1] < 90, (ph[1].getpixel((40, 100)), ph[1].getpixel((150, 100))))
+            check('photos: the same photo on another page is not touched', PdfReader(out).pages[1].images[0].image.convert('RGB').getpixel((160, 150))[2] > 150)
+
             # scans: the picture itself is changed; form boxes stay
             im = Image.new('RGB', (1224, 1584), 'white'); d = ImageDraw.Draw(im); d.rectangle((200, 200, 600, 400), fill=(0, 0, 255)); d.rectangle((200, 800, 600, 1000), fill=(255, 0, 0)); im.save(TMP + '/scan.pdf', resolution=144)
             g = start(TMP + '/scan.pdf'); g.evaluate("async () => { const { addAnnots } = await import('/js/app.js'); addAnnots([{ type: 'whiteout', page: 1, x: 90, y: 90, w: 220, h: 120 }]); }"); out = save(g, 'scan2.pdf')

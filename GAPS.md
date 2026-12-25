@@ -13,11 +13,9 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | HEIC photos on Android and Windows (works on iPhone and Mac). A free reader exists, but its license and video-patent rules need a look before selling the app | Adobe Acrobat, iLovePDF |
 | Unlock with fingerprint or face instead of a PIN | Adobe Acrobat (iPhone/Android app lock), Xodo | <!-- needs testing on a real phone with Raven -->
 | Real App Store app for iPhone (not just Add to Home Screen) | Adobe Acrobat, PDF Expert | <!-- Apple charges a yearly developer fee; Raven decides -->
-| After Strong compress or Page layout, answers still show but the boxes can't be typed in anymore | Adobe Acrobat |
 | Finding blanks: round tick marks, and boxes shown only by a light color with no line around them, are not found (you can draw a box there yourself) | Adobe Acrobat Pro |
 | Form scripts: only the usual ones work (totals, averages, simple math, money, dates, phone numbers). Custom scripts never run, for safety | Adobe Acrobat |
 | Make your own round pick-one buttons, and stretch a box you made (now: take it out and draw it again) | Adobe Acrobat Pro, PDF Expert |
-| White-out over lines, shapes or logos that are drawn (not words or pictures) covers them but leaves the drawing in the saved file; Black out removes it | Adobe Acrobat (Edit PDF) |
-| White-out over a photo or scan turns that whole page into a picture when saved (words can still be searched, but not edited) | Adobe Acrobat (Edit PDF) |
+| White-out over photos stored in fax or JPEG 2000 form (some office scanners) still turns that page into a picture when saved; other photos and drawings are changed on their own | Adobe Acrobat (Edit PDF) |
 | Black out takes attached files out completely; it can't look inside them and keep the clean ones | Adobe Acrobat Pro |
 | Compare: differences in pictures, colors and layout (ours compares words) | Adobe Acrobat Pro |
