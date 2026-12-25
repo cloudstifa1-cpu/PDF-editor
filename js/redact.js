@@ -86,7 +86,7 @@ export async function removeHidden(bytes) {
   const info = ctx.trailerInfo.Info && ctx.lookup(ctx.trailerInfo.Info); if (info instanceof PDFDict) for (const k of ['Title', 'Subject', 'Keywords', 'Author']) info.delete(N(k));
   await doc.flush();
   dropUnused(doc);
-  const { blackedWords, scrubDoc, stillShown } = await import('./scrub.js'), secrets = await blackedWords(), report = scrubDoc(doc, secrets);
+  const { blackedWords, scrubDoc, stillShown, filesWorthKeeping, putBack } = await import('./scrub.js'), secrets = await blackedWords(), open = b => pdfjsLib.getDocument({ data: b.slice(0) }).promise, good = await filesWorthKeeping(doc, secrets, open), report = scrubDoc(doc, secrets); putBack(doc, good, report);
   dropUnused(doc);
   const out = await doc.save({ updateFieldAppearances: false });
   S.scrub = { ...report, still: await stillShown(out, secrets, b => pdfjsLib.getDocument({ data: b.slice(0) }).promise) };

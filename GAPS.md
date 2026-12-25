@@ -17,5 +17,4 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | Form scripts: only the usual ones work (totals, averages, simple math, money, dates, phone numbers). Custom scripts never run, for safety | Adobe Acrobat |
 | Make your own round pick-one buttons, and stretch a box you made (now: take it out and draw it again) | Adobe Acrobat Pro, PDF Expert |
 | White-out over photos stored in fax or JPEG 2000 form (some office scanners) still turns that page into a picture when saved; other photos and drawings are changed on their own | Adobe Acrobat (Edit PDF) |
-| Black out takes attached files out completely; it can't look inside them and keep the clean ones | Adobe Acrobat Pro |
-| Compare: differences in pictures, colors and layout (ours compares words) | Adobe Acrobat Pro |
+| Black out keeps clean attached files, but takes out whole files that hold a private word instead of blacking it out inside them | Adobe Acrobat Pro |

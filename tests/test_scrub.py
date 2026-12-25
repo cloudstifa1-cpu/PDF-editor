@@ -36,9 +36,13 @@ def everything(path):
 def annot(**k): return DictionaryObject({NameObject('/' + a): v for a, v in k.items()})
 rect = lambda *r: ArrayObject([FloatObject(v) for v in r])
 
+def plain_docx():   # without the little preview picture, which can't be read
+    import zipfile; src = zipfile.ZipFile(ROOT + '/tests/fixtures/paper.docx'); b = io.BytesIO()
+    with zipfile.ZipFile(b, 'w') as z: [z.writestr(n, src.read(n)) for n in src.namelist() if not n.endswith('.jpeg')]
+    return b.getvalue()
 w = PdfWriter(); w.append(PdfReader(io.BytesIO(page_pdf([[(72, 700, 'Contract for Zelda Quimby of Tulsa'), (72, 660, 'Case number 88-4417 is open')], [(72, 700, 'Second page has nothing private')], [(72, 700, 'Third page')]]))))
 w.outline.clear() if hasattr(w.outline, 'clear') else None
-w.add_outline_item('Contract for Zelda Quimby', 0); w.add_outline_item('Second page', 1); w.add_attachment('zelda.txt', b'Zelda Quimby full record')
+w.add_outline_item('Contract for Zelda Quimby', 0); w.add_outline_item('Second page', 1); w.add_attachment('zelda.txt', b'Zelda Quimby full record'); w.add_attachment('clean.txt', b'Nothing private in here'); w.add_attachment('list.docx', plain_docx()); w.add_attachment('photo.png', b'\x89PNG....'); w.add_attachment('inner.pdf', page_pdf([[(72, 700, 'Letter to Zelda'), (72, 680, 'Quimby')]])); w.add_attachment('fine.pdf', page_pdf([[(72, 700, 'A plain letter')]]))
 T = TextStringObject; form = StreamObject(); form.set_data(b'BT /F1 12 Tf (Ask Zelda Quimby) Tj ET'); form.update({NameObject('/Type'): NameObject('/XObject'), NameObject('/Subtype'): NameObject('/Form'), NameObject('/BBox'): rect(0, 0, 100, 20)})
 w.pages[1][NameObject('/Annots')] = ArrayObject([w._add_object(a) for a in (
     annot(Type=NameObject('/Annot'), Subtype=NameObject('/Text'), Rect=rect(10, 10, 30, 30), Contents=T('Ask Zelda  Quimby about it'), T=T('Boss')),
@@ -68,8 +72,8 @@ try:
             r = PdfReader(out); t = [o['/Title'] for o in r.outline]
             check('bookmarks stay, only the name is covered', len(t) == 2 and t[0].startswith('Contract for') and '█' in t[0] and t[1] == 'Second page', t)
             an = [a.get_object() for a in r.pages[1]['/Annots']]; check('comments and other links stay', any('about it' in a.get('/Contents', '') for a in an) and any(a.get('/A', {}).get('/URI') == 'https://keep.test/' for a in an), an)
-            check('attached files are taken out', not r.attachments)
-            g.wait_for_selector('#sheet #okScrub'); s = g.inner_text('#sheet'); check('and it says so in plain words', 'attached' in s.lower() and '1' in s, s); g.click('#sheet #okScrub')
+            check('attached files with the name, or that cannot be read, are taken out; clean ones stay', sorted(r.attachments) == ['clean.txt', 'fine.pdf', 'list.docx'] and r.attachments['clean.txt'][0] == b'Nothing private in here', sorted(r.attachments))
+            g.wait_for_selector('#sheet #okScrub'); s = g.inner_text('#sheet'); check('and it says so in plain words', '3 attached' in s.lower() and 'kept' in s.lower(), s); g.click('#sheet #okScrub')
 
             g = start('secret.pdf'); o = g.locator('.page').first.bounding_box(); k = o['width'] / 612; g.click('.tool[data-tool="redact"]')
             def box(x0, y0, x1, y1): g.mouse.move(o['x'] + x0 * k, o['y'] + y0 * k); g.mouse.down(); g.mouse.move(o['x'] + x1 * k, o['y'] + y1 * k); g.mouse.up()

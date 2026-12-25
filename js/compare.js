@@ -5,6 +5,7 @@ import { buildPdf, safeText } from './export.js';
 import { pageImage } from './convert.js';
 import { readScan } from './ocr.js';
 import { placeOf } from './redact.js';
+import { lookChanges, lookWords } from './looks.js';
 
 /** Every word in a PDF with its page and place. Scanned pages are read with OCR. */
 export async function wordsOf(pdf, label = '') {
@@ -27,7 +28,7 @@ export async function wordsOf(pdf, label = '') {
         if (!m[0].trim()) { flush(); continue; }
         const box = flat ? { x: at.x + m.index * each, y: at.y, w: m[0].length * each, h: at.h } : at;
         if (cur) { cur.t += m[0]; const r = Math.max(cur.x + cur.w, box.x + box.w); cur.x = Math.min(cur.x, box.x); cur.w = r - cur.x; }
-        else cur = { t: m[0], page: n, x: box.x, y: box.y, w: box.w, h: box.h };
+        else cur = { t: m[0], font: it.fontName, page: n, x: box.x, y: box.y, w: box.w, h: box.h };
       }
       end = { x: at.x + at.w, by: at.by }; if (it.hasEOL) { flush(); end = null; }
     }
@@ -68,7 +69,7 @@ export function diffWords(A, B) {
 }
 
 export function openCompare() {
-  const body = openSheet(`<h2>Compare two PDFs</h2><p>The PDF open now counts as the <b>new</b> one. Pick the <b>older</b> copy, and you'll see every word that was added or taken out.</p>
+  const body = openSheet(`<h2>Compare two PDFs</h2><p>The PDF open now counts as the <b>new</b> one. Pick the <b>older</b> copy, and you'll see every word that was added or taken out, and changes in pictures, colors and layout.</p>
     <div class="actions"><button class="btn" id="x">Cancel</button><button class="btn primary" id="go">Pick the older PDF</button></div>
     <input type="file" id="cmpFile" accept="application/pdf,.pdf" hidden>`);
   $('#x', body).onclick = closeSheet;
@@ -81,8 +82,8 @@ export function openCompare() {
       old = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
       now = await pdfjsLib.getDocument({ data: await buildPdf(S) }).promise;
       const A = await wordsOf(old, 'older'), B = await wordsOf(now, 'newer');
-      busy('Comparing…');
-      showResult(old, now, f.name, A, B, diffWords(A.map(w => w.t), B.map(w => w.t)));
+      busy('Comparing…'); const changes = diffWords(A.map(w => w.t), B.map(w => w.t));
+      showResult(old, now, f.name, A, B, changes, await lookChanges(old, now, A, B, changes));
     } catch (err) {
       console.error(err); old?.destroy(); now?.destroy();
       toast(err?.name === 'PasswordException' ? 'That PDF has a password. Open it and save an unlocked copy first.' : 'Could not compare: ' + (err.message || err), 5000);
@@ -90,29 +91,29 @@ export function openCompare() {
   };
 }
 
-function showResult(old, now, oldName, A, B, changes) {
+function showResult(old, now, oldName, A, B, changes, looks = []) {
   const say = (L, i, j) => { const t = L.slice(i, j).map(w => w.t); return esc(t.length > 24 ? t.slice(0, 12).join(' ') + ' … ' + t.slice(-8).join(' ') : t.join(' ')); };
   const gone = changes.reduce((n, c) => n + c.a1 - c.a0, 0), added = changes.reduce((n, c) => n + c.b1 - c.b0, 0);
   const pg = c => (B[c.b0] || B[c.b0 - 1])?.page || 1;
-  const body = openSheet(`<h2>${changes.length ? `${changes.length} ${changes.length === 1 ? 'change' : 'changes'}` : 'No word changes'}</h2>
-    <p>${changes.length ? `<b>${added}</b> words added, <b>${gone}</b> taken out.` : 'Every word is the same.'} This checks words, not pictures or colors.</p>
+  const body = openSheet(`<h2>${changes.length ? `${changes.length} ${looks.length ? 'word ' : ''}${changes.length === 1 ? 'change' : 'changes'}` : 'No word changes'}</h2>
+    <p>${changes.length ? `<b>${added}</b> words added, <b>${gone}</b> taken out.` : 'Every word is the same.'} ${looks.length ? `<b>${looks.length}</b> ${looks.length === 1 ? 'thing looks' : 'things look'} different.` : 'Pictures, colors and layout look the same.'}</p>
     <div id="cmpList">${changes.slice(0, 200).map(c => `<button class="btn row" data-p="${pg(c)}">Page ${pg(c)}
-      ${c.a1 > c.a0 ? `<small class="cmp-out">Taken out: <s>${say(A, c.a0, c.a1)}</s></small>` : ''}${c.b1 > c.b0 ? `<small class="cmp-in">Added: ${say(B, c.b0, c.b1)}</small>` : ''}</button>`).join('')}</div>
+      ${c.a1 > c.a0 ? `<small class="cmp-out">Taken out: <s>${say(A, c.a0, c.a1)}</s></small>` : ''}${c.b1 > c.b0 ? `<small class="cmp-in">Added: ${say(B, c.b0, c.b1)}</small>` : ''}</button>`).join('')}${looks.slice(0, 200).map(l => `<button class="btn row" data-p="${l.page}">Page ${l.page} <small class="cmp-look">${lookWords(l)}${l.words.length ? ': ' + esc(l.words.slice(0, 14).join(' ')) + (l.words.length > 14 ? ' …' : '') : ''}</small></button>`).join('')}</div>
     ${changes.length > 200 ? `<p>Showing the first 200. The report marks all of them.</p>` : ''}
-    <div class="actions"><button class="btn" id="x">Close</button>${changes.length ? '<button class="btn primary" id="rep">Make a side-by-side PDF</button>' : ''}</div>`, () => { if (!keep) { old.destroy(); now.destroy(); } });
+    <div class="actions"><button class="btn" id="x">Close</button>${changes.length || looks.length ? '<button class="btn primary" id="rep">Make a side-by-side PDF</button>' : ''}</div>`, () => { if (!keep) { old.destroy(); now.destroy(); } });
   let keep = false;
   body.classList.add('tall');
   $('#x', body).onclick = closeSheet;
   $('#cmpList', body).onclick = e => { const b = e.target.closest('[data-p]'); if (b) { closeSheet(); S.pages[+b.dataset.p - 1]?.el.scrollIntoView(); } };
   if ($('#rep', body)) $('#rep', body).onclick = async () => {
     keep = true; closeSheet();
-    try { deliver(await report(old, now, oldName, A, B, changes), S.name.replace(/\.pdf$/i, '') + '-changes.pdf', 'application/pdf', 'Older on the left, newer on the right. Orange = taken out, blue = added.'); }
+    try { deliver(await report(old, now, oldName, A, B, changes, looks), S.name.replace(/\.pdf$/i, '') + '-changes.pdf', 'application/pdf', 'Older on the left, newer on the right. Orange = taken out, blue = added, green box = looks different.'); }
     catch (e) { console.error(e); toast('Could not make the report: ' + (e.message || e), 5000); }
     finally { busy(false); old.destroy(); now.destroy(); }
   };
 }
 
-export async function report(old, now, oldName, A, B, changes) {
+export async function report(old, now, oldName, A, B, changes, looks = []) {
   const { PDFDocument, StandardFonts, rgb, BlendMode } = PDFLib;
   const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.HelveticaBold), W = 1008, H = 700, half = W / 2 - 24;
   const mark = [new Set(), new Set()]; for (const c of changes) { for (let i = c.a0; i < c.a1; i++) mark[0].add(A[i]); for (let i = c.b0; i < c.b1; i++) mark[1].add(B[i]); }
@@ -128,6 +129,7 @@ export async function report(old, now, oldName, A, B, changes) {
       pg.drawImage(await doc.embedJpg(new Uint8Array(await im.blob.arrayBuffer())), { x: x0, y: top - im.ptH * s, width: im.ptW * s, height: im.ptH * s });
       pg.drawRectangle({ x: x0, y: top - im.ptH * s, width: im.ptW * s, height: im.ptH * s, borderColor: rgb(0.6, 0.6, 0.6), borderWidth: 0.7 });
       for (const w of mark[k]) if (w.page === n) pg.drawRectangle({ x: x0 + w.x * s - 0.5, y: top - (w.y + w.h) * s, width: w.w * s + 1, height: w.h * s, color: color[k], opacity: 0.45, blendMode: BlendMode.Multiply });
+      for (const l of looks) for (const w of l[k ? 'now' : 'old']) if (w.page === n) pg.drawRectangle({ x: x0 + w.x * s - 1, y: top - (w.y + w.h) * s - 1, width: w.w * s + 2, height: w.h * s + 2, borderColor: rgb(0.05, 0.6, 0.3), borderWidth: 1.2 });
     }
   }
   return doc.save();

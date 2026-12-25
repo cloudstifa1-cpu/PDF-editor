@@ -85,6 +85,16 @@ try:
         rep = open(dl.value.path(), 'rb').read(); check('side-by-side report is made', rep[:4] == b'%PDF' and len(rep) > 5000)
         if os.environ.get('SHOTS'): open(os.environ['SHOTS'] + '/report.pdf', 'wb').write(rep); open(os.environ['SHOTS'] + '/redacted.pdf', 'wb').write(out)
 
+        # what looks different: colors, sizes, pictures, places
+        open_('looks_new.pdf'); g.click('#btnMenu'); g.click('#menu [data-act="compare"]'); g.set_input_files('#cmpFile', FIX('looks_old.pdf')); g.wait_for_selector('#cmpList'); L = [' '.join(t.split()) for t in g.locator('#cmpList .btn').all_inner_texts()]; low = [t.lower() for t in L]
+        check('compare: a new color is found', any('color changed' in t and 'rent is due friday' in t for t in low), L); check('compare: bigger letters are found', any('letter size' in t and 'deposit amount' in t for t in low), L); check('compare: bold is found', any('bold' in t and 'no pets allowed' in t for t in low), L)
+        check('compare: a changed picture and a new line are found, the same ones are not', sum('page 1 a picture' in t for t in low) == 2, L); check('compare: moved words are found', [t for t in low if 'page 2' in t] == ['page 2 words moved: this sentence moved over'], L); check('compare: same things are not listed', len(L) == 6 and not any('never changes' in t or 'page 3' in t for t in low), L)
+        g.click('#rep'); g.wait_for_selector('#dl', timeout=30000)
+        with g.expect_download() as dl: g.click('#dl')
+        if os.environ.get('SHOTS'): open(os.environ['SHOTS'] + '/looks.pdf', 'wb').write(open(dl.value.path(), 'rb').read())
+        open_('looks_new.pdf'); g.click('#btnMenu'); g.click('#menu [data-act="compare"]'); g.set_input_files('#cmpFile', FIX('looks_new.pdf')); g.wait_for_selector('#cmpList', state='attached'); check('compare: the same file shows no differences', 'look the same' in g.inner_text('#sheetBody') and not g.locator('#cmpList .btn').count(), g.inner_text('#sheetBody')[:300])
+
+        g.click('#sheet #x')
         # scan to Word in one step
         open_('scan.pdf'); g.click('#btnMenu'); g.click('#menu [data-act="convert"]'); g.click('[data-f="word"]'); g.click('#go'); g.wait_for_selector('#dl', timeout=90000)
         with g.expect_download() as dl: g.click('#dl')
