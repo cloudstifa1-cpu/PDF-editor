@@ -1,5 +1,5 @@
 // Picture editor: crop, turn, flip, brightness, contrast, colour, black & white.
-import { $, openSheet, closeSheet, toast } from './ui.js';
+import { $, openSheet, closeSheet, toast, readable } from './ui.js';
 
 const MAX = 1600;   // working size; keeps memory low on small phones
 
@@ -9,7 +9,7 @@ export async function toCanvas(src) {
   if (src instanceof HTMLCanvasElement) bmp = src;
   else {
     const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src;
-    bmp = await createImageBitmap(blob);
+    bmp = await createImageBitmap(await readable(blob));
   }
   const k = Math.min(1, MAX / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');

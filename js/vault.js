@@ -5,6 +5,7 @@
 // - Locked documents are saved to the device's Downloads as .pdflock files. Each file also carries
 //   the document key wrapped with the PIN it was saved with, so it opens on another device with that PIN.
 import { $, toast, openSheet, closeSheet, esc, native, downloadBytes } from './ui.js';
+import { fingerReady, sealWithFinger, openWithFinger } from './finger.js';
 
 const META = 'lock.v2', FAILS = 'lock.fails', ROUNDS = 310000, MIN_PIN = 6;
 const MAGIC = 'EVLOCK2\n', AUTO_LOCK_MS = 60 * 1000;
@@ -79,6 +80,16 @@ function waitLeft() {
   return Math.max(0, f.t + 30000 * 2 ** Math.min(f.n - 5, 6) - Date.now());   // 30 s, then longer each time
 }
 const waitMsg = fallback => waitLeft() ? `Too many tries. Wait ${Math.ceil(waitLeft() / 1000)} seconds.` : fallback;
+/** Fingerprint or face: a third way to reach the document key, next to the PIN and the questions. */
+export async function setFinger(on) {
+  if (on && !docRaw) throw new Error('Unlock first.');
+  const box = on ? await sealWithFinger(docRaw) : null, m = meta(); if (!m) return; if (box) m.fp = box; else delete m.fp; localStorage.setItem(META, JSON.stringify(m));
+}
+async function tryFinger() {
+  const m = meta(); if (!m?.fp) return false;
+  try { await useRaw(await openWithFinger(m.fp)); localStorage.removeItem(FAILS); return true; }
+  catch (e) { if (e.gone) await setFinger(false); throw e; }
+}
 export function lockNow() { if (!lockIsOn()) return; docKey = docRaw = null; showLockScreen(); }
 export function removeLock() { localStorage.removeItem(META); localStorage.removeItem(FAILS); docKey = docRaw = null; }
 
@@ -154,6 +165,7 @@ function showLockScreen() {
       <label for="lockPin">Enter your PIN to open your documents</label>
       <input id="lockPin" type="password" inputmode="numeric" autocomplete="off" enterkeyhint="go">
       <button class="btn primary big" id="lockGo">Unlock</button>
+      ${meta()?.fp ? '<button class="btn big" id="lockFinger">Use fingerprint or face</button>' : ''}
       <p id="lockMsg" role="alert"></p>
       <button class="btn row" id="lockForgot">Forgot your PIN?</button></div>`;
   const go = async () => {
@@ -164,6 +176,10 @@ function showLockScreen() {
     } catch (e) { $('#lockMsg').textContent = e.message; }
   };
   $('#lockGo').onclick = go;
+  if ($('#lockFinger')) $('#lockFinger').onclick = async () => {
+    $('#lockMsg').textContent = '';
+    try { if (await tryFinger()) { el.hidden = true; hooks.onUnlock?.(); } } catch (e) { $('#lockMsg').textContent = e.message; if (!meta()?.fp) $('#lockFinger').hidden = true; }
+  };
   $('#lockPin').onkeydown = e => { if (e.key === 'Enter') go(); };
   $('#lockForgot').onclick = showForgot;
   el.hidden = false; setTimeout(() => $('#lockPin')?.focus(), 50);
@@ -227,10 +243,14 @@ export async function openVault() {
     ${hooks.hasPdf?.() ? '<button class="btn primary row" id="vAdd">Save a locked copy of this PDF to Downloads</button>' : '<p><i>Open a PDF first to save a locked copy of it.</i></p>'}
     <button class="btn row" id="vOpen">Open a locked document</button>
     <button class="btn row" id="vLock">Lock now</button>
+    <button class="btn row" id="vFinger" hidden></button>
     <button class="btn row" id="vPin">Change PIN</button>
     <button class="btn row" id="vOff">Turn off the lock</button>
     <button class="btn row" id="vClose">Close</button>`);
   $('#vClose', body).onclick = closeSheet;
+  const fb = $('#vFinger', body), has = () => !!meta()?.fp, paint = () => { fb.textContent = has() ? 'Turn off fingerprint or face' : 'Unlock with fingerprint or face'; fb.hidden = false; };
+  fingerReady().then(ok => { if (ok || has()) paint(); });
+  fb.onclick = async () => { fb.disabled = true; try { await setFinger(!has()); toast(has() ? 'Done. You can now unlock with your fingerprint or face. Your PIN still works.' : 'Turned off. Use your PIN to unlock.', 4500); } catch (e) { toast(e.message, 5000); } fb.disabled = false; paint(); };
   $('#vOpen', body).onclick = () => { closeSheet(); hooks.pickFile?.(); };
   $('#vLock', body).onclick = () => { closeSheet(); lockNow(); };
   $('#vAdd', body) && ($('#vAdd', body).onclick = saveLocked);

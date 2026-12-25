@@ -5,12 +5,26 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import android.print.PageRange;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
+import android.print.PrintManager;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -26,15 +40,24 @@ import androidx.core.content.FileProvider;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Shows the PDF Editor web app (bundled inside the APK) and connects it to Android:
@@ -230,6 +253,103 @@ public class MainActivity extends Activity {
         web.saveState(out);
     }
 
+    /* ---------- fingerprint or face ---------- */
+
+    static final String FINGER_KEY = "pdf-lock-finger";
+
+    private boolean fingerWorks() {
+        BiometricManager m = getSystemService(BiometricManager.class);
+        if (m == null) return false;
+        if (Build.VERSION.SDK_INT >= 30) return m.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS;
+        return m.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS;
+    }
+
+    /** A key inside the phone's key store. It only works right after a finger or face match, and dies when a new finger is added. */
+    private SecretKey fingerKey(boolean fresh) throws Exception {
+        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (!fresh) return (SecretKey) ks.getKey(FINGER_KEY, null);
+        KeyGenParameterSpec.Builder b = new KeyGenParameterSpec.Builder(FINGER_KEY, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256)
+                .setUserAuthenticationRequired(true).setInvalidatedByBiometricEnrollment(true);
+        if (Build.VERSION.SDK_INT >= 30) b.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG);
+        KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+        g.init(b.build());
+        return g.generateKey();
+    }
+
+    private void fingerAnswer(boolean ok, String data) {
+        runOnUiThread(() -> web.evaluateJavascript("window.onFinger && window.onFinger(" + ok + "," + JSONObject.quote(data) + ")", null));
+    }
+
+    /** Shows the phone's own fingerprint or face screen, then seals (or opens) the data. */
+    private void finger(boolean seal, String base64) {
+        runOnUiThread(() -> {
+            try {
+                byte[] in = Base64.decode(base64, Base64.DEFAULT);
+                Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+                SecretKey key = fingerKey(seal);
+                if (key == null) { fingerAnswer(false, "gone"); return; }
+                if (seal) c.init(Cipher.ENCRYPT_MODE, key);
+                else c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, in, 0, 12));   // the first 12 bytes are the starting number
+                BiometricPrompt.Builder b = new BiometricPrompt.Builder(this).setTitle(seal ? "Turn on fingerprint or face" : "Unlock PDF Editor")
+                        .setNegativeButton("Use PIN", getMainExecutor(), (d, w) -> fingerAnswer(false, "cancel"));
+                if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
+                b.build().authenticate(new BiometricPrompt.CryptoObject(c), new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override
+                    public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                        try {
+                            Cipher ready = r.getCryptoObject().getCipher();
+                            if (!seal) { fingerAnswer(true, Base64.encodeToString(ready.doFinal(in, 12, in.length - 12), Base64.NO_WRAP)); return; }
+                            byte[] body = ready.doFinal(in), iv = ready.getIV(), out = new byte[12 + body.length];
+                            System.arraycopy(iv, 0, out, 0, 12);
+                            System.arraycopy(body, 0, out, 12, body.length);
+                            fingerAnswer(true, Base64.encodeToString(out, Base64.NO_WRAP));
+                        } catch (Exception e) { fingerAnswer(false, "gone"); }
+                    }
+
+                    @Override
+                    public void onAuthenticationError(int code, CharSequence says) { fingerAnswer(false, "cancel"); }
+                });
+            } catch (KeyPermanentlyInvalidatedException e) {
+                fingerAnswer(false, "gone");
+            } catch (Exception e) {
+                fingerAnswer(false, "cancel");
+            }
+        });
+    }
+
+    /* ---------- printing ---------- */
+
+    /** Hands a finished PDF to Android's print screen. */
+    static class PdfPrint extends PrintDocumentAdapter {
+        private final File file;
+        private final String name;
+
+        PdfPrint(File file, String name) { this.file = file; this.name = name; }
+
+        @Override
+        public void onLayout(PrintAttributes old, PrintAttributes now, CancellationSignal stop, LayoutResultCallback back, Bundle extras) {
+            if (stop.isCanceled()) { back.onLayoutCancelled(); return; }
+            back.onLayoutFinished(new PrintDocumentInfo.Builder(name).setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), !now.equals(old));
+        }
+
+        @Override
+        public void onWrite(PageRange[] pages, ParcelFileDescriptor to, CancellationSignal stop, WriteResultCallback back) {
+            try (InputStream in = new FileInputStream(file); OutputStream out = new FileOutputStream(to.getFileDescriptor())) {
+                byte[] buf = new byte[65536];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    if (stop.isCanceled()) { back.onWriteCancelled(); return; }
+                    out.write(buf, 0, n);
+                }
+                back.onWriteFinished(new PageRange[]{PageRange.ALL_PAGES});
+            } catch (IOException e) { back.onWriteFailed(e.getMessage()); }
+        }
+
+        @Override
+        public void onFinish() { file.delete(); }
+    }
+
     /** Things the web page can ask Android to do. */
     class Bridge {
         @JavascriptInterface
@@ -283,6 +403,46 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "Could not share: " + e.getMessage();
             }
+        }
+
+        @JavascriptInterface
+        public boolean fingerReady() { return fingerWorks(); }
+
+        @JavascriptInterface
+        public void fingerSeal(String base64) { finger(true, base64); }
+
+        @JavascriptInterface
+        public void fingerOpen(String base64) { finger(false, base64); }
+
+        @JavascriptInterface
+        public String printFile(String name, String base64) {
+            try {
+                File dir = new File(getCacheDir(), "print");
+                dir.mkdirs();
+                File f = File.createTempFile("print", ".pdf", dir);
+                try (FileOutputStream out = new FileOutputStream(f)) { out.write(Base64.decode(base64, Base64.DEFAULT)); }
+                runOnUiThread(() -> getSystemService(PrintManager.class).print(name, new PdfPrint(f, name), new PrintAttributes.Builder().build()));
+                return "";
+            } catch (Exception e) {
+                return "Could not print: " + e.getMessage();
+            }
+        }
+
+        /** iPhone photos (HEIC) become JPEG with the phone's own reader. Gives "" when the phone can't read it. */
+        @JavascriptInterface
+        public String photoToJpeg(String base64) {
+            try {
+                ImageDecoder.Source src = ImageDecoder.createSource(ByteBuffer.wrap(Base64.decode(base64, Base64.DEFAULT)));
+                Bitmap b = ImageDecoder.decodeBitmap(src, (d, info, s) -> {
+                    d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    int most = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                    if (most > 2600) d.setTargetSampleSize((int) Math.ceil(most / 2600.0));
+                });
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                b.compress(Bitmap.CompressFormat.JPEG, 92, out);
+                b.recycle();
+                return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception | OutOfMemoryError e) { return ""; }
         }
 
         @JavascriptInterface

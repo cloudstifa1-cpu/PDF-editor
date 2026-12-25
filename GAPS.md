@@ -10,8 +10,8 @@ What's missing compared with the best apps, and which app has it. Pick next step
 | Edit text uses the PDF's own font only when the file already holds every letter you type; otherwise a look-alike (most files leave unused letters out). The screen shows the look-alike until you save | Adobe Acrobat Pro, PDF Expert |
 | Send a document for others to sign, and track who signed | Adobe Acrobat (Request e-signatures), DocuSign | <!-- needs an online server; Raven decides -->
 | Cloud storage and syncing between phone and computer | Adobe Acrobat (Adobe cloud), Xodo | <!-- needs an online server; Raven decides -->
-| HEIC photos on Android and Windows (works on iPhone and Mac). A free reader exists, but its license and video-patent rules need a look before selling the app | Adobe Acrobat, iLovePDF |
-| Unlock with fingerprint or face instead of a PIN | Adobe Acrobat (iPhone/Android app lock), Xodo | <!-- needs testing on a real phone with Raven -->
+| HEIC photos in the browser on Android and Windows (works in the Android app, on iPhone and on Mac). A free reader exists, but its license and video-patent rules need a look before selling the app | Adobe Acrobat, iLovePDF |
+| Fingerprint and face unlock is built but has not been tried on a real phone yet | Adobe Acrobat, Xodo | <!-- needs Raven to test in the APK and in the phone browser -->
 | Real App Store app for iPhone (not just Add to Home Screen) | Adobe Acrobat, PDF Expert | <!-- Apple charges a yearly developer fee; Raven decides -->
 | Finding blanks: round tick marks, and boxes shown only by a light color with no line around them, are not found (you can draw a box there yourself) | Adobe Acrobat Pro |
 | Form scripts: only the usual ones work (totals, averages, simple math, money, dates, phone numbers). Custom scripts never run, for safety | Adobe Acrobat |

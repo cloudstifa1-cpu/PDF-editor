@@ -15,6 +15,7 @@ export function pickPages(text, max) {
 }
 
 export function openPrint() {
+  if (native?.printFile) return printHere();
   if (native) return toast('To print from this app: ⋮ → Share PDF, then pick Print or your printer.', 6000);
   const n = S.pages.length;
   const body = openSheet(`<h2>Print</h2><p>${n} ${n === 1 ? 'page' : 'pages'}. Your changes are included.</p>
@@ -23,6 +24,12 @@ export function openPrint() {
   $('#cancel', body).onclick = closeSheet;
   $('#go', body).onclick = async () => { const list = pickPages($('#prPages', body).value, n); if (!list) return toast(`Type page numbers from 1 to ${n}, like 1-3, 7.`); closeSheet(); await printPages(list); };
 }
+
+/** In the Android app: the phone's own print screen, where pages, copies and printer are picked. */
+async function printHere() {
+  const bytes = await getOutput(); if (!bytes) return; const msg = native.printFile(S.name, (await blobText(bytes)).split(',')[1]); if (msg) toast(msg, 5000);
+}
+const blobText = bytes => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(new Blob([bytes])); });
 
 async function printPages(list) {
   const bytes = await getOutput(); if (!bytes) return;

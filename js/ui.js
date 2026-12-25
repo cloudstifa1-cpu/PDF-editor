@@ -101,9 +101,15 @@ export function dataUrlToBytes(dataUrl) {
   return out;
 }
 
+/** iPhone photos (HEIC): the Android app turns them into JPEG with the phone's own reader. Other devices use what the browser can read. */
+export async function readable(file) {
+  if (!native?.photoToJpeg || !(/hei[cf]/i.test(file.type || '') || /\.hei[cf]$/i.test(file.name || ''))) return file;
+  const out = native.photoToJpeg(await toB64(file)); return out ? new File([dataUrlToBytes('data:image/jpeg;base64,' + out)], (file.name || 'photo').replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+}
+
 /** Loads an image file, shrinks it (saves phone memory), returns {dataUrl,w,h}. */
 export async function loadImageFile(file, maxSide = 1600, type = 'image/jpeg') {
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(await readable(file));
   try {
     const img = await new Promise((res, rej) => {
       const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
