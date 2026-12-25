@@ -5,6 +5,7 @@ import { scanWords } from './pagewords.js';
 import { removeHidden } from './redact.js';
 import { Letters } from './letters.js';
 import { applyAnswers } from './fields.js';
+import { hiddenText } from './ghost.js';
 import { saveMark, applyMarks } from './marks.js';
 import { standardName, drawOriginal } from './textstyle.js';
 import { takeOut } from './takeout.js';
@@ -55,13 +56,9 @@ export async function buildPdf(S, { flat = false } = {}) {
 
     // Invisible OCR text first, so it sits under everything (makes scans searchable/copyable)
     for (const wd of scanWords(P)) {
-      const txt = safeText(font, wd.text, cache).trim();
-      if (!txt) continue;
-      let size = wd.h * 0.9;
-      const natural = font.widthOfTextAtSize(txt, size);
-      if (natural > 0) size = Math.max(1, Math.min(size, size * wd.w / natural));
+      if (!wd.text.trim()) continue;
       const [px, py] = toPdf(wd.x, wd.y + wd.h * 0.8);
-      pg.drawText(txt, { x: px, y: py, size, font, opacity: 0, rotate: degrees(angleAt(wd.x, wd.y)) });
+      hiddenText(doc, pg, wd.text.trim(), { x: px, y: py, size: wd.h * 0.9, w: wd.w, font, angle: angleAt(wd.x, wd.y) * Math.PI / 180 });
     }
 
     for (const a of pageAnnots(P.num)) {

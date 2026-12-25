@@ -83,6 +83,51 @@ const pageList = o => o.pages === 'this' ? [S.current || 1] : S.pages.map(p => p
 
 /* ---------------- Word ---------------- */
 
+/** Splits a page into paragraphs and tables, in reading order: [{paras}] or [{rows, widths}]. A table = 3+ lines in a row (or 2 with 3+ columns) whose words start at the same places. */
+export function blocksOf(items) {
+  const lines = [], at = new Map();
+  items.forEach((it, i) => {
+    if (!it.str?.trim()) return;
+    const x = it.transform[4], y = it.transform[5], h = Math.hypot(it.transform[2], it.transform[3]) || 10, flat = Math.abs(it.transform[1]) < Math.abs(it.transform[0]) * .02; if (!flat) return;
+    let l = lines.find(l => Math.abs(l.y - y) < Math.max(l.h, h) * .4); if (!l) lines.push(l = { y, h, bits: [] });
+    const cw = it.width / Math.max(1, it.str.length); for (const m of it.str.matchAll(/\S+(?: \S+)*/g)) l.bits.push({ x: x + m.index * cw, w: m[0].length * cw, t: m[0], i, stick: it.extra });
+  });
+  lines.sort((a, b) => b.y - a.y);
+  for (const l of lines) {
+    l.bits.sort((a, b) => a.x - b.x); l.cells = [];
+    for (const b of l.bits) { const p = l.cells[l.cells.length - 1], gap = p ? b.x - (p.x + p.w) : 0; if (p && (b.stick || p.stick || gap < l.h * .9)) { p.t += (gap > l.h * .12 && !/\s$/.test(p.t) ? ' ' : '') + b.t; p.w = b.x + b.w - p.x; p.stick = b.stick; } else l.cells.push({ ...b }); }
+  }
+  const near = (a, b, h) => Math.abs(a.x - b.x) < h * .6 || Math.abs(a.x + a.w - b.x - b.w) < h * .6 || Math.abs(a.x + a.w / 2 - b.x - b.w / 2) < h * .6, tables = [];
+  for (let i = 0; i < lines.length;) {
+    let run = [lines[i]], j = i + 1;
+    if (lines[i].cells.length > 1) for (; j < lines.length; j++) {
+      const a = run[run.length - 1], b = lines[j]; if (a.y - b.y > a.h * 3.2 || Math.abs(a.h - b.h) > a.h * .4) break;
+      const fit = b.cells.filter(c => run.some(r => r.cells.some(d => near(c, d, a.h)))).length; if (fit < b.cells.length || (b.cells.length < 2 && !run[0].cells.some(d => near(b.cells[0], d, a.h)))) break; run.push(b);
+    }
+    while (run.length && run[run.length - 1].cells.length < 2) run.pop();
+    const cols = Math.max(0, ...run.map(r => r.cells.length)), full = run.filter(r => r.cells.length > 1).length, long = run.flatMap(r => r.cells).reduce((s, c) => s + c.t.length, 0) / Math.max(1, run.reduce((s, r) => s + r.cells.length, 0));
+    if ((full >= 3 || (full >= 2 && cols >= 3)) && !(cols === 2 && long > 38)) { tables.push(run); i += run.length; } else i++;
+  }
+  if (!tables.length) return [{ paras: paragraphs(items) }];
+  const used = new Map(); tables.forEach((t, k) => t.forEach(l => l.bits.forEach(b => used.set(b.i, k))));
+  const out = [], seen = new Set(); let rest = [];
+  const flush = () => { if (rest.some(i => i.str?.trim())) out.push({ paras: paragraphs(rest) }); rest = []; };
+  items.forEach((it, i) => {
+    const k = used.get(i); if (k === undefined) { rest.push(it); return; } if (seen.has(k)) return; seen.add(k); flush();
+    const t = tables[k], h = t[0].h, starts = []; for (const c of t.flatMap(r => r.cells).sort((a, b) => a.x - b.x)) { const s = starts.find(s => c.x < s.x1 - h * .3 && c.x + c.w > s.x0 + h * .3); if (s) { s.x0 = Math.min(s.x0, c.x); s.x1 = Math.max(s.x1, c.x + c.w); } else starts.push({ x0: c.x, x1: c.x + c.w }); }
+    starts.sort((a, b) => a.x0 - b.x0);
+    const rows = t.map(r => { const o = starts.map(() => ({ t: '', right: false })); for (const c of r.cells) { const q = starts.findIndex(s => c.x < s.x1 && c.x + c.w > s.x0), s = starts[q]; o[q] = { t: (o[q].t ? o[q].t + ' ' : '') + c.t, right: c.x - s.x0 > h && Math.abs(c.x + c.w - s.x1) < h * .6 }; } return o; });
+    out.push({ rows, size: h, widths: starts.map((s, q) => (starts[q + 1]?.x0 ?? s.x1 + h) - s.x0) });
+  });
+  flush(); return out;
+}
+
+
+function wordTable({ rows, widths }) {
+  const { Table, TableRow, TableCell, Paragraph, TextRun, WidthType, AlignmentType } = docx, all = widths.reduce((a, b) => a + b, 0), w = widths.map(v => Math.max(300, Math.round(v / all * 9360)));
+  return new Table({ columnWidths: w, width: { size: w.reduce((a, b) => a + b, 0), type: WidthType.DXA }, rows: rows.map(r => new TableRow({ children: r.map((c, i) => new TableCell({ width: { size: w[i], type: WidthType.DXA }, margins: { top: 40, bottom: 40, left: 90, right: 90 }, children: [new Paragraph({ alignment: c.right ? AlignmentType.RIGHT : undefined, children: [new TextRun({ text: c.t, size: 21 })] })] })) })) });
+}
+
 function wordSheet() {
   optionsSheet('Export to Word', `<div class="opt-group"><h3>Style</h3>${radio('mode', [
     ['text', '<span><b>Editable text</b> — you can change the words. Layout is simplified. Scanned pages are read and turned into words too.</span>'],
@@ -111,13 +156,13 @@ function wordSheet() {
         for (const [i, n] of list.entries()) {
           busy(`Reading page ${n}…`);
           if (i) children.push(new Paragraph({ children: [new PageBreak()] }));
-          let paras = paragraphs(await pageText(n));
-          if (!paras.length && o.mode === 'text') {   // scanned page: read it now
+          const items = await pageText(n), blocks = blocksOf(items); let paras = blocks.length === 1 && blocks[0].paras ? blocks[0].paras : blocks.flatMap(b => b.paras || []); const tables = blocks.some(b => b.rows);
+          if (!paras.length && !tables && o.mode === 'text') {   // scanned page: read it now
             const r = await readScan(await src.doc.getPage(n), pct => busy(`Reading scanned page ${n}… ${pct}%`)).catch(e => (console.error(e), null));
             if (r?.paras.length) paras = r.paras;
           }
-          if (!paras.length && S.ocr[n]) paras = [scanWords(S.pages[n - 1]).map(w => w.text).join(' '), ...typedOn(S.pages[n - 1]).split('\n')].filter(Boolean).map(text => ({ text, size: 11 }));
-          if (!paras.length) {   // scanned page with no text: keep it as a picture
+          if (!paras.length && !tables && S.ocr[n]) paras = [scanWords(S.pages[n - 1]).map(w => w.text).join(' '), ...typedOn(S.pages[n - 1]).split('\n')].filter(Boolean).map(text => ({ text, size: 11 }));
+          if (!paras.length && !tables) {   // scanned page with no text: keep it as a picture
             const im = await pageImage(src.doc, n, 130);
             const w = 624, h = Math.round(w * im.h / im.w);
             children.push(new Paragraph({ children: [new ImageRun({ type: 'jpg', data: await blobBytes(im.blob), transformation: { width: w, height: Math.min(h, 860) } })] }));
@@ -125,12 +170,14 @@ function wordSheet() {
           }
           const sizes = paras.map(p => p.size).sort((a, b) => a - b);
           const body = sizes[Math.floor(sizes.length / 2)] || 11;
-          for (const p of paras) {
+          const say = p => {
             const r = p.size / body;
             children.push(r >= 1.7 ? new Paragraph({ text: p.text, heading: HeadingLevel.HEADING_1 })
               : r >= 1.3 ? new Paragraph({ text: p.text, heading: HeadingLevel.HEADING_2 })
               : new Paragraph({ children: [new TextRun({ text: p.text, size: 22 })], spacing: { after: 160 } }));
-          }
+          };
+          if (!tables) paras.forEach(say);
+          else for (const b of blocks) { if (b.paras) b.paras.forEach(say); else children.push(wordTable(b), new Paragraph({ text: '' })); }
           await tick();
         }
         sections.push({ children });

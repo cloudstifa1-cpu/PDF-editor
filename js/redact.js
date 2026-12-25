@@ -1,7 +1,7 @@
 // Black out: words under a black box are really removed from the saved file, not just covered.
 import { S, pdfjsLib, addAnnots } from './app.js';
 import { $, openSheet, closeSheet, toast, busy } from './ui.js';
-import { safeText } from './export.js';
+import { hiddenText } from './ghost.js';
 
 export const boxesOn = n => S.annots.filter(a => a.type === 'redact' && a.page === n);
 export const touch = (r, b) => r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y;
@@ -65,8 +65,7 @@ export async function removeHidden(bytes) {
       const pg = PDFPage.of(node, old.ref, doc);
       for (const it of items) {                            // the words that may stay, invisible, so search still works
         const at = placeOf(v1, it); if (boxes.some(b => touch(at, b))) continue;
-        const t = safeText(font, it.str), wide = font.widthOfTextAtSize(t, at.size) || 1;
-        pg.drawText(t, { x: at.bx, y: v1.height - at.by, size: Math.max(1, Math.min(at.size, at.size * (it.width || wide) / wide)), font, opacity: 0, rotate: degrees(at.angle * 180 / Math.PI) });
+        hiddenText(doc, pg, it.str, { x: at.bx, y: v1.height - at.by, size: at.size, w: it.width, font, angle: at.angle });
       }
       pg.drawImage(img, { x: 0, y: 0, width: v1.width, height: v1.height });
     }

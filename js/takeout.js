@@ -4,7 +4,8 @@
 import { S, pdfjsLib } from './app.js';
 import { placeOf, touch, dropUnused } from './redact.js';
 import { wordSpots, coversOn as coversOf } from './pagewords.js';
-import { safeText, openLib } from './export.js';
+import { openLib } from './export.js';
+import { hiddenText } from './ghost.js';
 
 const mul = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
 const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
@@ -273,7 +274,7 @@ async function asPicture(doc, page, P) {
   for (const it of (await page.getTextContent()).items) {   // words that stay, invisible, so search still works
     if (!it.str?.trim()) continue;
     const o = placeOf(v1, it), level = Math.abs(Math.sin(o.angle)) < .02, keep = level ? wordSpots(o, it.str).filter(w => !covers.some(b => touch(w, b))) : covers.some(b => touch(o, b)) ? [] : [{ str: it.str, x: o.bx, w: 0 }];
-    for (const w of keep) { const t = safeText(font, w.str), wide = font.widthOfTextAtSize(t, o.size) || 1, [px, py] = at(w.x, o.by); fresh.drawText(t, { x: px, y: py, size: Math.max(1, w.w ? Math.min(o.size, o.size * w.w / wide) : o.size), font, opacity: 0, rotate: degrees((turn + o.angle) * 180 / Math.PI) }); }
+    for (const w of keep) { const [px, py] = at(w.x, o.by); hiddenText(doc, fresh, w.str, { x: px, y: py, size: o.size, w: w.w, font, angle: turn + o.angle }); }
   }
   fresh.drawImage(img, { x: x0, y: y0, width: Math.hypot(x1 - x0, y1 - y0), height: Math.hypot(at(0, 0)[0] - x0, at(0, 0)[1] - y0), rotate: degrees(turn * 180 / Math.PI) });
   await doc.flush();

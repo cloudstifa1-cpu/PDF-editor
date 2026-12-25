@@ -83,7 +83,7 @@ export async function wordsNow(P, { answers = true } = {}) {
   for (const l of lines) {
     if (l.bits.some(b => b.gone) && !l.bits.some(b => b.it.str.trim())) continue;   // everything on this line was covered
     if (l.apart) out.push(blank(l));
-    l.bits.forEach((b, i) => out.push({ ...b.it, hasEOL: i === l.bits.length - 1 }));
+    l.bits.forEach((b, i) => out.push({ ...b.it, ...(b.extra ? { extra: true } : {}), hasEOL: i === l.bits.length - 1 }));
     if (l.apart) out.push(blank(l));
   }
   return out;

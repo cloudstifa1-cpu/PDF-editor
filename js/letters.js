@@ -1,6 +1,7 @@
 // Letters the built-in PDF fonts don't have. Greek, Russian and other European letters use real fonts (searchable).
 // Everything else (Chinese, Japanese, Arabic, Hebrew, emoji…) is drawn with the device's own fonts as a sharp picture.
 import { loadScript } from './ui.js';
+import { ghostText } from './ghost.js';
 
 const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
 export const CJK = /[\u1100-\u11FF\u2E80-\u9FFF\uA960-\uA97F\uAC00-\uD7FF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF\u{20000}-\u{3FFFF}]/u;
@@ -76,6 +77,7 @@ export class Letters {
       }
       const a = p.rotate ? p.rotate.angle * Math.PI / 180 : 0, dx = -p.size * 0.1, dy = p.size * 1.15 - im.h;   // from the text's start to the picture's corner
       p.page.drawImage(im.img, { x: p.x + dx * Math.cos(a) - dy * Math.sin(a), y: p.y + dx * Math.sin(a) + dy * Math.cos(a), width: im.w, height: im.h, ...(p.rotate ? { rotate: p.rotate } : {}) });
+      ghostText(this.doc, p.page, p.t, { x: p.x, y: p.y, size: p.size, w: p.w, angle: a });   // so picture letters can be searched and copied
     }
     this.later = [];
   }

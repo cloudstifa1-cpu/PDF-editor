@@ -70,6 +70,7 @@ jobs:
           python tests/test_keep.py
           python tests/test_read.py
           python tests/test_marks.py
+          python tests/test_ocr.py
 
       - name: Black out, compare, scan to Word test
         run: python tests/test_redact_compare.py
